@@ -320,9 +320,10 @@ through the same `RuntimeBackend`, with no socket.
   of its terminals resolves the same socket and talks to the server that
   owns it, as `$TMUX` does for tmux. An embedded runtime sets neither.
   Server commands take no socket path (decision 12).
-- The daemon writes its log to `sockets/<name>/server.log`, truncated at
-  start and capped at 1 MiB, with the previous run kept as
-  `server.log.1`.
+- The daemon writes its log to `sockets/<name>/server.log`, capped at
+  1 MiB. It moves the previous run's log to `server.log.1` only after it
+  takes the socket lock, so a losing start, which appends its lines to the
+  same file, never truncates a running server's log.
 
 ### Starting a server
 
@@ -330,29 +331,39 @@ through the same `RuntimeBackend`, with no socket.
 that starts a server on demand (the GUI, the helper) run one routine,
 `ensure_server(name)` in `huterm-launch`:
 
-1. Connect and handshake. Success means the server runs; done.
-2. Otherwise spawn `huterm server run --name <name> --ready-fd <n>`
-   detached: a new session (`setsid`), standard input from `/dev/null`,
-   output to the log, the working directory `$HOME`, and the write end of
-   a pipe as the readiness descriptor. The launcher reaps nothing it does
-   not wait for: the spawned process forks once more and its parent exits
-   right after, so the daemon is never the GUI's child.
+1. Connect and handshake. Success means the server runs; done. A server
+   that is stopping rejects the handshake with `Reject { Stopping }`,
+   which counts as not running, so the next step starts a server that
+   waits for the old one to exit. `Reject { IncompatibleMajor }` is
+   reported to the user (see "Failure paths"), not treated as a stopped
+   server.
+2. Otherwise spawn `huterm server run --name <name> --ready-fd <n>` detached: a
+   new session (`setsid`), standard input from `/dev/null`, output appended to
+   the log, the working directory `$HOME`, and the write end of a pipe as the
+   readiness descriptor. The launcher reaps nothing it does not wait for: the
+   spawned process forks once more and its parent exits right after, so the
+   daemon is never the GUI's child.
 3. Read the pipe. The daemon writes a line per phase: `waiting <pid>`
    while another server of this name starts or stops, `restoring <done>
    <total>` as restore progresses, and then one final line, `ready`,
-   `held <reason>`, or `error <text>`. `ready` and `held server` both mean
-   connect again, which then succeeds; `held embedded` and `error` are
-   reported to the user. The pipe closing without a final line is a
-   failed start, reported with the log's last lines.
+   `held server`, `held state <mode> <pid>`, or `error <text>`. `ready`
+   and `held server` both mean connect again, which then succeeds; `held
+   state` and `error` are reported to the user. The pipe closing without
+   a final line is a failed start, reported with the log's last lines.
 
 The launcher sets no deadline for the whole start, because restore takes
 as long as its spawns, and one stuck `openpty` alone costs #493's 10 s.
 It fails a start only when 15 s pass without a new line, which is longer
 than any single spawn's deadline, and it shows progress meanwhile: the
 GUI's connecting state reads "Restoring sessions… 3 of 12", and `server
-start` prints the same. A launcher that gives up leaves the daemon
-running; the daemon finishes its restore, and the next `ensure_server`
-connects to it.
+start` prints the same. After `waiting <pid>` the stall deadline is
+suspended until the next line: the other process's progress goes to its
+own launcher, and the start lock frees the moment that process is ready
+or exits, crash included. Meanwhile the GUI reads "Waiting for server
+default to finish starting" (or stopping) with Quit, and `server start`
+prints the same and can be interrupted. A launcher that gives up leaves
+the daemon running; the daemon finishes its restore, and the next
+`ensure_server` connects to it.
 
 The daemon claims a name in this order. Every lock file is in `<socket
 dir>/.locks/`, which the daemon creates with mode `0700`:
@@ -361,14 +372,17 @@ dir>/.locks/`, which the daemon creates with mode `0700`:
    Only `huterm server run` processes take this lock, and each holds it
    only while it starts or stops, so the wait ends once the other process
    is ready or has exited. Before waiting, write `waiting <pid>` with the
-   holder's process ID from the owner record.
+   holder's process ID from the owner record. The daemon keeps this
+   descriptor open for its whole life and relocks the same descriptor
+   when it stops, never reopening the file by path.
 2. Take `flock(LOCK_EX | LOCK_NB)` on `<name>.lock`, which a server holds
    for its whole life. Failure means a ready server owns the name: write
    `held server`, and exit 0.
 3. Take `flock(LOCK_EX | LOCK_NB)` on the state directory's `lock`.
    Failure means an embedded desktop or a server with another socket
    directory owns this state: read the owner record (below), write
-   `held embedded <pid>` or `held server <pid>`, and exit with an error.
+   `held state embedded <pid>` or `held state server <pid>`, and exit
+   with an error.
 4. Write the owner record with the phase `starting`, then restore (see
    "Persistence and restore"). No client can connect yet.
 5. With both locks held, no live server can be listening at the path, so
@@ -430,9 +444,11 @@ spike's other AppImage hazards concern exec in place and stay #394's.
 
 - **Signals.** `SIGTERM` and `SIGINT` stop the server as `huterm server
   stop --force` does (below): no consent, a final save, then terminal
-  shutdown. `SIGHUP` is ignored, because the daemon has no controlling
+  shutdown. `SIGHUP` arrives on the signal pipe like the others, and the
+  daemon logs it and does nothing else, because it has no controlling
   terminal and a stray hangup must not end every shell. `SIGPIPE` is
-  ignored, as writes report `EPIPE`.
+  ignored, as writes report `EPIPE`. The PTY library resets signal
+  dispositions in each child, so shells never inherit these.
 - **No supervisor.** Nothing restarts a crashed daemon automatically.
   Checkpoints keep its last state, and the next `ensure_server`, from the
   GUI's Restart Server button, the helper, or the CLI, restores it. The
@@ -465,11 +481,13 @@ shells when `restore_sessions` is on.
    the ticket as `CommitClose` does (revision, evidence, age), so a job
    that started after the prompt makes it stale and the client asks again.
 4. The server takes its start lock and sets the owner record's phase to
-   `stopping`, so a start from now on waits for it to exit. It closes
-   admission, so every later mutation fails with `Unavailable`, and waits
+   `stopping`, so a start from now on waits for it to exit, and rejects
+   every new handshake with `Reject { Stopping }`. It closes admission,
+   so every later mutation fails with `Unavailable`, and waits
    for the mutations already running, spawns included, which #493's
    deadlines bound. It then sends `ServerStopping` to every connection,
-   takes the final capture and writes it, closes every terminal and reaps
+   takes the final capture, writes it, and seals the writer so no later
+   checkpoint replaces it, then closes every terminal and reaps
    its children, shuts the listener down (removing its socket file), and
    exits 0, which releases its locks.
 
@@ -479,10 +497,12 @@ command-line client. A client that sees `ServerStopping` knows the
 disconnect that follows was a stop, not a crash.
 
 `huterm server stop` and the GUI's Stop Server return only once the daemon
-has exited. After `ServerStopping` they wait for a shared lock on
-`<name>.start`, which the daemon holds until it exits, so `huterm server
-stop && huterm server start` and Restart Server right after Stop Server
-never find the stopping server still running.
+has exited. They wait for the daemon's process to exit, identified by the
+process ID and start time in the owner record, through kqueue's
+`NOTE_EXIT` on macOS and a pidfd on Linux, on the protocol path and the
+signal path alike. `huterm server stop && huterm server start` and
+Restart Server right after Stop Server therefore never find the stopping
+server still running.
 
 The daemon refuses `CommitClose(Application)` with `NotPermitted`. Core
 answers it by ending every terminal while the process keeps running, and
@@ -577,7 +597,10 @@ server can apply it consistently.
   one actor, under the same revision check as any close, so a client's
   confirmation that shows over that pane goes stale instead of committing
   against a missing pane. Sibling panes and their processes are untouched, and
-  the close also happens when no client is attached. This satisfies the
+  the close also happens when no client is attached. When that empties a
+  workspace no attachment shows, the host removes the workspace, and the
+  session once it has no workspace left, by the same rule as an emptied
+  window's close, so no session with zero tabs lingers. This satisfies the
   constraint #22 set and the session close plan recorded. Embedded mode moves to
   the same host path, which removes the desktop's per-window exit-close
   coordination (`windows/exit_closes.rs`).
@@ -626,7 +649,8 @@ the helper as a warning.
 | `RegisterWindowHost` | Mutation | The GUI that holds `desktop.lock` offers to open windows; one per server |
 | `ClientKind::Helper` | New client kind | The helper's connections, counted apart from desktops |
 | `TerminalLifecycle::Stopped` | New variant | A runtime that ended without observing its root process's exit |
-| One request per compound desktop operation (open a window's session, switch session, follow-up, attach fresh, tear-off, put-back, spawn cleanup) | Mutations | Atomic in both modes (see "The desktop's runtime interface") |
+| One request per compound desktop operation (open a window's session, switch session, follow-up, attach fresh, tear-off, put-back, spawn cleanup, renaming a workspace's session) | Mutations | Atomic in both modes (see "The desktop's runtime interface") |
+| `Reject { Stopping }` | Handshake reject reason | A stopping server turns new connections away, so starters wait for it to exit |
 | `SubscribeStatus` and `StatusChanged` | Query and server message | Viewer-free status: workspace dots, exited sessions, the helper |
 | `DetachAll { client_kind }` | Mutation | The helper's Detach All Windows |
 | `SetSizingPolicy`, `SetManualSize`, `ClearManualSize` | Viewer requests | [#207][issue-207]'s sizing for remote views |
@@ -642,7 +666,8 @@ scheme or D-Bus activation. The server forwards it to the server's window host:
 the one connection whose `RegisterWindowHost` succeeded. Only the GUI that holds
 `desktop.lock` sends it, and a second registration fails with `NotPermitted`.
 The host opens what the target names (New Window's behavior, a session, a fresh
-session, Settings, or its frontmost window brought forward) and answers. A
+session, Settings, or its frontmost window brought forward, which is New
+Window when it has none) and answers. A
 request may wait up to a deadline for a window host to register, so a caller
 that just launched the GUI can send it at once; past the deadline the result is
 `NoWindowHost`. The GUI parses no arguments ([#350][issue-350]), so a caller
@@ -752,8 +777,11 @@ waiting. That lock decides which GUI process hosts this server's windows:
   holder is quitting) does it run on its own, without reading or writing
   `desktop.json`, and it says so once.
 - If it takes the lock, it sends `RegisterWindowHost`, subscribes the
-  hierarchy, and opens windows. An `OpenWindow` that arrives before those
-  windows are open waits, and runs after them.
+  hierarchy, and opens windows. The server delivers every `OpenWindow`
+  that was waiting for a host before it answers the registration, and the
+  GUI chooses its case below only after that answer, so the choice never
+  depends on timing. An `OpenWindow` that arrives later runs after the
+  first windows open.
 
 It opens windows by the first case that applies:
 
@@ -765,9 +793,9 @@ It opens windows by the first case that applies:
 3. With a server that has no session, it opens a window with a fresh
    session, as embedded mode does.
 
-Cases 2 and 3 open nothing when an `OpenWindow` is already waiting,
-because the process was launched to answer it; case 1 always reopens the
-saved windows. While it connects, the first window shows a connecting
+Cases 2 and 3 open nothing when an `OpenWindow` was delivered with the
+registration, because the process was launched to answer it; case 1
+always reopens the saved windows. While it connects, the first window shows a connecting
 state with restore progress; if `ensure_server` fails, the window shows
 the error with Retry and Quit.
 
@@ -856,7 +884,8 @@ The daemon owns `runtime.json`; each GUI owns `desktop.json`.
 - **The daemon's writer.** `huterm-host` checkpoints the runtime 1 s after
   the last committed hierarchy change or terminal directory change (from
   core's status feed, which needs no viewer), and writes a final capture
-  on stop and on `SIGTERM`. It holds the state `lock`, so an embedded
+  on stop and on `SIGTERM`, after which it writes nothing more. It holds
+  the state `lock`, so an embedded
   desktop cannot write the same files. A capture never includes a session
   with no tab, so a tear-off in flight is never saved.
 - **The GUI's writer.** The server-mode desktop takes `desktop.lock` and
@@ -880,12 +909,17 @@ The daemon owns `runtime.json`; each GUI owns `desktop.json`.
   layout against it, since the `scope_id` matches.
 - **Switching back.** `huterm-state` accepts a layout bound to `scope_id`
   alone, which server mode writes, and an embedded launch reads it by
-  validating each ID, as server mode does. An embedded launch while the
-  daemon still runs cannot take the state lock; instead of running
-  isolated without explanation, it says "Server default is still running
-  with 4 sessions" and offers Stop Server, which stops it and continues
-  the launch with the restored sessions, and Use Server Mode, which turns
-  server mode back on and relaunches.
+  validating each ID, as server mode does. Embedded mode takes
+  `desktop.lock` too, before the state lock, so only one process ever
+  writes `desktop.json`. While a server-mode GUI still holds it, an
+  embedded launch forwards `OpenWindow` to that process as any second
+  launch does, and the mode change waits until that process quits. With
+  no GUI holding it but the daemon still running, the embedded launch
+  cannot take the state lock; instead of running isolated without
+  explanation, it says "Server default is still running with 4 sessions"
+  and offers Stop Server, which stops it and continues the launch with
+  the restored sessions, and Use Server Mode, which turns server mode
+  back on and relaunches.
 
 The three cases the restore plan set:
 
@@ -905,9 +939,12 @@ is #43's, and this plan does not design it. The two meet in three places:
 - Live reattachment restores nothing: the terminals and their history are
   still in the daemon. Only a daemon restart, or an embedded relaunch,
   takes #43's path.
-- A restart boundary drawn in restored history is snapshot content, so it
-  needs a wire form. Before the release that ships slice 5 it can join
-  minor version 0; after it, it is an additive minor version.
+- A restart boundary written into the grid as a text row is ordinary
+  cell content and needs nothing on the wire. Only a marker the client
+  draws would need a wire form: before the release that ships slice 5 it
+  can join minor version 0, and after it, it is an additive minor
+  version. #43 has not chosen between them, so this plan reserves
+  nothing.
 
 ### Moves across GUI processes and servers
 
@@ -1078,10 +1115,14 @@ waits, readiness pipes), never by timing.
 | --- | --- | --- |
 | Two `ensure_server` calls for one name | The start lock orders them; the loser's daemon waits for the winner's `ready`, then writes `held server`; both connect | Daemon test with two launchers, the winner held at a restore hook |
 | A client connects while the daemon restores | No socket exists yet; the client's own start waits on the start lock, then connects and sees the restored sessions | Daemon test with a restore hook and a second launcher |
-| A start while the server stops | The start waits on the start lock until the old daemon exits, then starts | Daemon test with a stop held at a hook |
+| A start while the server stops | The handshake gets `Reject { Stopping }`; the start's daemon waits on the start lock until the old daemon exits, then starts | Daemon test with the stop parked after admission closes and before the listener shuts down |
+| A launcher waits while the other start takes longer than 15 s | After `waiting`, no stall deadline applies; the launcher connects once the holder is ready | Daemon test with the holder parked at a restore hook past the stall interval |
+| Stop by signal (incompatible version, socket gone) | The client waits for the recorded process to exit, then returns | CLI process test with the socket removed |
+| A long reap after the final capture | The writer is sealed; no checkpoint replaces the final capture | Daemon test holding a child's reap past the debounce |
+| The last pane of a detached session exits with `close_on_exit` | The host removes the emptied workspace and session | Host test with no attachment |
 | `huterm server stop && huterm server start` | Stop returns after the daemon exits; the start succeeds | CLI process test |
 | Servers named `foo` and `foo.lock` | Separate sockets; locks in `.locks/` never collide with sockets | Daemon test |
-| Start while an embedded desktop holds the name | State lock fails; `held embedded`; clear error | Daemon test with a lock-holding child process |
+| Start while an embedded desktop holds the name | State lock fails; `held state embedded`; clear error | Daemon test with a lock-holding child process |
 | Stale socket file from a killed server | Removed under both locks, then bound | Daemon test with a planted socket file |
 | Two names started at once | Independent locks, sockets, and state | Daemon test asserting separate processes and files |
 | Close prompt showing while another client terminates the session | The window's session closes elsewhere; the prompt is dismissed and the window removed, as session close specifies | Tier 2 test with a second client |
@@ -1094,8 +1135,10 @@ waits, readiness pipes), never by timing.
 | GUI Quit while reconnecting | Quit writes the layout it has and exits; nothing to detach | Tier 2 test |
 | Daemon restarts while the GUI is connected | New incarnation; windows rebind by numeric ID | Daemon plus remote backend test |
 | `OpenWindow` routed to a GUI that is quitting | The GUI answers `NoWindowHost`; the caller launches the GUI | Remote backend test |
-| Two GUI processes launch on one server at once | `desktop.lock` picks the host; the other forwards `OpenWindow` and exits | Tier 2 test with two desktop processes |
-| `OpenWindow` arrives while the host is still opening its windows | Queued, then run after them; cases 2 and 3 open nothing | Remote backend test |
+| Two GUI processes launch on one server at once | `desktop.lock` picks the host; the other forwards `OpenWindow` and exits. Forwarded before registration: the host opens only that window. After: it opens its own case, then that window | Tier 2 test with two desktop processes, driving both orders |
+| `OpenWindow` arrives while the host is still opening its windows | Run after them | Remote backend test |
+| Helper's Open Huterm with no GUI and no saved layout | The launched GUI gets `Activate` with its registration and, having no window, opens New Window | Remote backend test asserting one visible window |
+| Embedded launch while a server-mode GUI still runs | `desktop.lock` is held; the launch forwards and the mode change waits | Tier 2 test, then quitting the old GUI after the embedded layout changes |
 | `DetachAll` while a close prompt shows | The window's attachment is gone; the prompt is dismissed and the window removed | Tier 2 test |
 | A spawn is running when Stop Server commits | Admission is closed, the spawn finishes or times out, then the final capture runs | Daemon test with a spawn hook |
 | SIGTERM during restore | Restore stops before its next spawn and closes what it spawned; nothing written; marker removed | Daemon test with a spawn hook |
@@ -1180,7 +1223,8 @@ back on failure in process and over IPC; a root shell exit with
 `close_on_exit` on closes its pane once with two windows on the session;
 in a split tab the sibling panes and their processes survive, and the tab
 closes only with its last pane; with no client attached the host still
-closes it; a confirmation showing over that pane goes stale; workspace
+closes it, and an emptied detached session goes with it; a confirmation
+showing over that pane goes stale; workspace
 status dots and exited-session tags work from the status feed.
 
 Verification: contract scenarios per new request, including a failure in
@@ -1272,13 +1316,17 @@ Acceptance (#45's first, second, and fourth criteria for the server side):
   ready; a launcher that gives up leaves a daemon that later serves.
 - `CommitClose(Application)` is refused and nothing closes; a stop with a
   spawn in flight finishes it, then saves it; `stop --force` stops a
-  server whose socket was removed, by signal.
+  server whose socket was removed, by signal, and returns after it exits.
+- A handshake during a stop is rejected with `Reject { Stopping }`, and a
+  start that arrives then starts a server once the old one exits; a
+  launcher waiting on another start longer than 15 s still connects.
+- No checkpoint after the final capture changes the saved set.
 - `stop` with an idle shell stops without a prompt and reaps every child;
   with a running job it refuses without `--force` when not on a terminal;
   a job that starts after consent makes the ticket stale.
-- `SIGTERM` saves and reaps; `SIGHUP` changes nothing; a crash leaves the
-  last checkpoint, and the next start restores it with fresh shells and
-  the saved IDs.
+- `SIGTERM` saves and reaps; `SIGHUP` is logged and changes nothing; a crash
+  leaves the last checkpoint, and the next start restores it with fresh shells
+  and the saved IDs.
 - `status` and `list` report each state, including starting and
   embedded, with exit status 0, 3, or 1 as specified.
 
@@ -1286,8 +1334,9 @@ Verification: integration tests in `crates/huterm-cli/tests/` drive the real
 binary in temporary socket and state directories, with `DISPLAY` and
 `WAYLAND_DISPLAY` removed, synchronizing on the readiness pipe and its progress
 lines, daemon hooks that hold restore, stop, and spawns, and process exit, never
-on sleeps. The SIGHUP test waits for the log line that records the ignored
-signal, then checks that children live and `status` answers. PTY assertions
+on sleeps. The SIGHUP test waits for the log line the daemon writes when the
+signal arrives on its signal pipe, then checks that children live and
+`status` answers. PTY assertions
 check that child process IDs survive or are reaped; the second-user check
 stays #44's. Manual check of the macOS privacy attribution per start path,
 recorded in the PR.
@@ -1324,7 +1373,9 @@ criteria):
   sessions and layout, and an embedded launch after server mode restores
   the server's (decision 9 and "Switching back").
 - Two GUI launches at once give one host; the second opens its window
-  through the first.
+  through the first, with the window count defined for each order.
+- An embedded launch while a server-mode GUI runs forwards to it, and
+  only one process ever writes `desktop.json`.
 - Move Tab to Workspace… and Move Workspace to Session… from one GUI
   process to a destination another process shows move the item, and the
   destination process shows it.
@@ -1433,9 +1484,12 @@ KDE session.
 - **Logout ordering.** At logout the shells and the daemon get `SIGTERM`
   together. A shell that exits before the daemon's final capture is
   closed by `close_on_exit` first and drops out of the restore set.
-  Slice 5 measures this on both platforms; if it happens, the host takes
-  its final capture before it processes exits that arrive after the
-  signal.
+  Slice 5 measures this on both platforms, including a shell exit the
+  host processes before the daemon's signal arrives. Exits after the
+  signal are easy to hold back until the final capture; if exits before
+  it also drop tabs, the host delays exit-closes briefly while the
+  session is ending (macOS's termination notice, logind's
+  `PrepareForShutdown`), and slice 5 records the result.
 - **Temporary-file cleanup.** macOS's periodic cleanup may delete old
   files under `/tmp`, where the default socket directory and its locks
   live. Slice 5 checks whether it removes sockets or held lock files; if
