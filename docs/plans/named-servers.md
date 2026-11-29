@@ -323,7 +323,11 @@ through the same `RuntimeBackend`, with no socket.
 - The daemon writes its log to `sockets/<name>/server.log`, capped at
   1 MiB. It moves the previous run's log to `server.log.1` only after it
   takes the socket lock, so a losing start, which appends its lines to the
-  same file, never truncates a running server's log.
+  same file, never truncates a running server's log. Right after the
+  move it opens a new `server.log` for appending and points standard
+  output and standard error at it with `dup2`, so its own startup lines
+  and any crash during restore land in the current log, which the
+  launcher's failure report reads.
 
 ### Starting a server
 
@@ -347,9 +351,12 @@ that starts a server on demand (the GUI, the helper) run one routine,
    while another server of this name starts or stops, `restoring <done>
    <total>` as restore progresses, and then one final line, `ready`,
    `held server`, `held state <mode> <pid>`, or `error <text>`. `ready`
-   and `held server` both mean connect again, which then succeeds; `held
-   state` and `error` are reported to the user. The pipe closing without
-   a final line is a failed start, reported with the log's last lines.
+   and `held server` both mean going back to step 1. That connect
+   normally succeeds; if the server began stopping in between, it gets
+   `Reject { Stopping }` and goes on to step 2 again, whose daemon waits
+   for the old server to exit. `held state` and `error` are reported to
+   the user. The pipe closing without a final line is a failed start,
+   reported with the log's last lines.
 
 The launcher sets no deadline for the whole start, because restore takes
 as long as its spawns, and one stuck `openpty` alone costs #493's 10 s.
@@ -414,16 +421,17 @@ or state lock with `flock`, because a probe that holds one for an instant
 makes a starting process fail to take it. The start lock is different:
 everything that takes it waits for it.
 
-`ensure_server` treats a running server as success, so the GUI and the
-helper can call it whenever they need a server, and two concurrent calls
-both connect to the winner: the loser's daemon waits at step 1 and then
-reports `held server`. `huterm server start` asks for a new server, so
-when `ensure_server`'s first step finds one listening, or the daemon
-reports `held server`, it prints `huterm: server default is already
-running (pid 4242)` and exits 1. Of two concurrent `huterm server start`
-commands for one name, one succeeds and the other reports the server
-already running. A start while the name is held by an embedded desktop
-fails with a clear message (see "Embedded mode").
+`ensure_server` treats a running server as success, so the GUI and the helper
+can call it whenever they need a server, and two concurrent calls both connect
+to the winner: the loser's daemon waits at step 1 and then reports `held
+server`. `huterm server start` asks for a new server, so when `ensure_server`
+connects to a server its own daemon did not start (the first step succeeds, or
+succeeds after `held server`), it prints `huterm: server default is already
+running (pid 4242)` and exits 1. A start that went through `ready` from its own
+daemon succeeds. Of two concurrent `huterm server start` commands for one name,
+one succeeds and the other reports the server already running. A start while the
+name is held by an embedded desktop fails with a clear message (see "Embedded
+mode").
 
 `--foreground` runs the same `huterm server run` in the calling terminal
 without detaching, logging to standard error and printing the readiness
@@ -447,8 +455,10 @@ spike's other AppImage hazards concern exec in place and stay #394's.
   shutdown. `SIGHUP` arrives on the signal pipe like the others, and the
   daemon logs it and does nothing else, because it has no controlling
   terminal and a stray hangup must not end every shell. `SIGPIPE` is
-  ignored, as writes report `EPIPE`. The PTY library resets signal
-  dispositions in each child, so shells never inherit these.
+  ignored, as writes report `EPIPE`. Shells must start with default
+  dispositions for both: the PTY library resets `SIGHUP` and the other
+  termination signals in the child, and slice 5's PTY test checks
+  `SIGHUP` and `SIGPIPE` in a spawned shell.
 - **No supervisor.** Nothing restarts a crashed daemon automatically.
   Checkpoints keep its last state, and the next `ensure_server`, from the
   GUI's Restart Server button, the helper, or the CLI, restores it. The
@@ -598,12 +608,12 @@ server can apply it consistently.
   confirmation that shows over that pane goes stale instead of committing
   against a missing pane. Sibling panes and their processes are untouched, and
   the close also happens when no client is attached. When that empties a
-  workspace no attachment shows, the host removes the workspace, and the
-  session once it has no workspace left, by the same rule as an emptied
-  window's close, so no session with zero tabs lingers. This satisfies the
-  constraint #22 set and the session close plan recorded. Embedded mode moves to
-  the same host path, which removes the desktop's per-window exit-close
-  coordination (`windows/exit_closes.rs`).
+  workspace no attachment shows, the host removes the workspace, and the session
+  once it has no workspace left, by the same rule as an emptied window's close,
+  which keeps a pinned workspace as it does today. This satisfies the
+  constraint #22 set and the session close plan recorded. Embedded mode
+  moves to the same host path, which removes the desktop's per-window
+  exit-close coordination (`windows/exit_closes.rs`).
 - **Resources.** The daemon finds terminfo and shell integration beside
   its own executable, as core already does: `Contents/Resources` in the
   app, `share/huterm` in the Linux packages. The standalone CLI download
@@ -913,7 +923,11 @@ The daemon owns `runtime.json`; each GUI owns `desktop.json`.
   `desktop.lock` too, before the state lock, so only one process ever
   writes `desktop.json`. While a server-mode GUI still holds it, an
   embedded launch forwards `OpenWindow` to that process as any second
-  launch does, and the mode change waits until that process quits. With
+  launch does, and the mode change waits until that process quits. If
+  that process's daemon is down, so there is no socket to forward
+  through, the embedded launch starts no server; it says "Huterm is still
+  running in server mode (pid 4242). Quit it to switch modes." and exits.
+  With
   no GUI holding it but the daemon still running, the embedded launch
   cannot take the state lock; instead of running isolated without
   explanation, it says "Server default is still running with 4 sessions"
@@ -1135,7 +1149,8 @@ waits, readiness pipes), never by timing.
 | GUI Quit while reconnecting | Quit writes the layout it has and exits; nothing to detach | Tier 2 test |
 | Daemon restarts while the GUI is connected | New incarnation; windows rebind by numeric ID | Daemon plus remote backend test |
 | `OpenWindow` routed to a GUI that is quitting | The GUI answers `NoWindowHost`; the caller launches the GUI | Remote backend test |
-| Two GUI processes launch on one server at once | `desktop.lock` picks the host; the other forwards `OpenWindow` and exits. Forwarded before registration: the host opens only that window. After: it opens its own case, then that window | Tier 2 test with two desktop processes, driving both orders |
+| Two GUI processes launch on one server at once | `desktop.lock` picks the host; the other forwards `OpenWindow` and exits. Forwarded before registration: case 1 reopens the saved windows plus that window, and cases 2 and 3 open only that window. After: the host opens its own case, then that window | Tier 2 test with two desktop processes, driving both orders with and without a saved layout |
+| A server starts stopping between a launcher's `held server` and its reconnect | The reconnect gets `Reject { Stopping }`; the launcher starts again and its daemon waits for the old server's exit | Daemon test parking the losing daemon on the start lock while a stop is committed |
 | `OpenWindow` arrives while the host is still opening its windows | Run after them | Remote backend test |
 | Helper's Open Huterm with no GUI and no saved layout | The launched GUI gets `Activate` with its registration and, having no window, opens New Window | Remote backend test asserting one visible window |
 | Embedded launch while a server-mode GUI still runs | `desktop.lock` is held; the launch forwards and the mode change waits | Tier 2 test, then quitting the old GUI after the embedded layout changes |
@@ -1337,7 +1352,8 @@ lines, daemon hooks that hold restore, stop, and spawns, and process exit, never
 on sleeps. The SIGHUP test waits for the log line the daemon writes when the
 signal arrives on its signal pipe, then checks that children live and
 `status` answers. PTY assertions
-check that child process IDs survive or are reaped; the second-user check
+check that child process IDs survive or are reaped, and that a spawned shell
+starts with default `SIGHUP` and `SIGPIPE` dispositions; the second-user check
 stays #44's. Manual check of the macOS privacy attribution per start path,
 recorded in the PR.
 
@@ -1486,10 +1502,13 @@ KDE session.
   closed by `close_on_exit` first and drops out of the restore set.
   Slice 5 measures this on both platforms, including a shell exit the
   host processes before the daemon's signal arrives. Exits after the
-  signal are easy to hold back until the final capture; if exits before
-  it also drop tabs, the host delays exit-closes briefly while the
-  session is ending (macOS's termination notice, logind's
-  `PrepareForShutdown`), and slice 5 records the result.
+  signal are easy to hold back until the final capture. The daemon
+  cannot see a logout coming itself: it links no AppKit, and logind's
+  shutdown signal does not cover logout. If exits before the signal also
+  drop tabs, the mitigation is a "session ending" message that the GUI
+  or the helper sends when its own process learns of the logout; it is a
+  wire record, so slice 5, which takes the measurement, adds it before
+  minor version 0 freezes.
 - **Temporary-file cleanup.** macOS's periodic cleanup may delete old
   files under `/tmp`, where the default socket directory and its locks
   live. Slice 5 checks whether it removes sockets or held lock files; if
