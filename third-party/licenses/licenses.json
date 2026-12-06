@@ -2484,9 +2484,9 @@
       ]
     },
     {
-      "id": "form_urlencoded@1.2.2",
+      "id": "form_urlencoded@1.2.3",
       "name": "form_urlencoded",
-      "version": "1.2.2",
+      "version": "1.2.3",
       "kind": "Rust crate",
       "license": "MIT OR Apache-2.0",
       "used": "MIT",
@@ -6075,9 +6075,9 @@
       ]
     },
     {
-      "id": "pin-project-lite@0.2.17",
+      "id": "pin-project-lite@0.2.19",
       "name": "pin-project-lite",
-      "version": "0.2.17",
+      "version": "0.2.19",
       "kind": "Rust crate",
       "license": "Apache-2.0 OR MIT",
       "used": "MIT",
@@ -8639,9 +8639,9 @@
       ]
     },
     {
-      "id": "url@2.5.8",
+      "id": "url@2.5.9",
       "name": "url",
-      "version": "2.5.8",
+      "version": "2.5.9",
       "kind": "Rust crate",
       "license": "MIT OR Apache-2.0",
       "used": "MIT",
