@@ -7235,9 +7235,9 @@
       ]
     },
     {
-      "id": "serde_json@1.0.154",
+      "id": "serde_json@1.0.157",
       "name": "serde_json",
-      "version": "1.0.154",
+      "version": "1.0.157",
       "kind": "Rust crate",
       "license": "MIT OR Apache-2.0",
       "used": "MIT",
