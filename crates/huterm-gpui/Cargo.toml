@@ -31,7 +31,7 @@ global-hotkey = "=0.9.0"
 nucleo-matcher.workspace = true
 raw-window-handle = "=0.6.2"
 serde.workspace = true
-serde_json = "=1.0.154"
+serde_json = "=1.0.157"
 async-channel.workspace = true
 nix.workspace = true
 notify = "=8.2.2"
