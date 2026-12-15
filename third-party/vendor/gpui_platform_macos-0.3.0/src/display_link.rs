@@ -3,7 +3,9 @@
 //! GPUI paces a window on macOS 14 and later by its view's `CADisplayLink`
 //! ([`gpui_platform_apple::display_link::DisplayLink`]). Huterm paces every
 //! window with the shared `CVDisplayLink` registry described below
-//! ([`WindowFrameSource`]), as GPUI does on earlier systems.
+//! ([`WindowFrameSource`]), as GPUI does on earlier systems. A window leaves
+//! the registry while it has no frame demand ([`DisplayLinkDemand`]), as the
+//! view link pauses, so idle windows take no callbacks.
 //!
 //! CVDisplayLink has no safe teardown: `CVDisplayLinkStop` merely flags the
 //! link's io thread to exit "soon" and returns immediately, and there is no
@@ -65,6 +67,7 @@ use gpui::{FrameRequestSource, PlatformFrameSignal};
 use gpui_scheduler::Instant;
 use gpui_util::ResultExt;
 use std::{
+    cell::Cell,
     collections::{BTreeMap, btree_map},
     ffi::c_void,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -353,6 +356,106 @@ impl WindowFrameSource {
     }
 }
 
+/// Consecutive idle ticks after which a window leaves its display's link.
+///
+/// Rejoining the link waits for a main-queue turn and then the link's next
+/// callback, which put keystroke and scroll frames about a frame behind
+/// typing and scrolling. Staying subscribed through short pauses keeps that
+/// latency off ordinary input. 30 ticks is 250 ms at 120 Hz.
+pub const IDLE_TICKS_BEFORE_LEAVING: u8 = 30;
+
+/// Frame demand for a window paced by the shared `CVDisplayLink` registry.
+///
+/// A window leaves its display's link after [`IDLE_TICKS_BEFORE_LEAVING`]
+/// consecutive ticks in which GPUI neither presented nor asked for another
+/// frame, so an idle window receives no callbacks, and a display's link stops
+/// once all its windows are idle.
+/// Waking only records demand: the window rejoins the link on a later
+/// main-queue turn, because GPUI's frame waker must not take the window lock.
+#[derive(Default)]
+pub struct DisplayLinkDemand {
+    /// Whether the window may receive frames: visible and not inside a
+    /// synchronous transaction draw.
+    active: Cell<bool>,
+    /// Whether the window is subscribed to its display's link.
+    subscribed: Cell<bool>,
+    /// Whether GPUI asked for a frame since the current tick began.
+    woken: Cell<bool>,
+    /// Whether GPUI presented since the current tick began.
+    presented: Cell<bool>,
+    /// Whether a task to rejoin the link is already queued.
+    resume_queued: Cell<bool>,
+    /// Consecutive ticks without a present or a frame request.
+    idle_ticks: Cell<u8>,
+}
+
+impl DisplayLinkDemand {
+    /// Records that the window may receive frames and whether it subscribed.
+    pub fn started(&self, subscribed: bool) {
+        self.active.set(true);
+        self.subscribed.set(subscribed);
+        self.idle_ticks.set(0);
+    }
+
+    /// Records that the window left its display's link and may not rejoin it
+    /// until it starts again.
+    pub fn stopped(&self) {
+        self.active.set(false);
+        self.subscribed.set(false);
+        self.presented.set(false);
+        self.idle_ticks.set(0);
+    }
+
+    /// Records a frame request. Returns whether the caller must queue a task
+    /// that rejoins the link, which [`Self::take_resume`] then confirms.
+    pub fn wake(&self) -> bool {
+        self.woken.set(true);
+        let resume = self.active.get() && !self.subscribed.get() && !self.resume_queued.get();
+        if resume {
+            self.resume_queued.set(true);
+        }
+        resume
+    }
+
+    pub fn subscribed(&self) -> bool {
+        self.subscribed.get()
+    }
+
+    /// Consumes a queued resume. Returns whether the window should still
+    /// rejoin its display's link.
+    pub fn take_resume(&self) -> bool {
+        self.resume_queued.set(false);
+        self.active.get() && !self.subscribed.get()
+    }
+
+    pub fn did_present(&self) {
+        self.presented.set(true);
+    }
+
+    pub fn begin_frame(&self) {
+        self.woken.set(false);
+        self.presented.set(false);
+    }
+
+    /// Ends a tick. Returns whether the window should leave its display's
+    /// link because GPUI neither presented nor asked for another frame for
+    /// [`IDLE_TICKS_BEFORE_LEAVING`] ticks.
+    pub fn end_frame(&self) -> bool {
+        if self.presented.get() || self.woken.get() {
+            self.idle_ticks.set(0);
+            return false;
+        }
+        let idle_ticks = self.idle_ticks.get().saturating_add(1);
+        self.idle_ticks.set(idle_ticks);
+        let pause = self.subscribed.get() && idle_ticks >= IDLE_TICKS_BEFORE_LEAVING;
+        if pause {
+            self.subscribed.set(false);
+            self.idle_ticks.set(0);
+        }
+        pause
+    }
+}
+
 impl Drop for WindowFrameSource {
     fn drop(&mut self) {
         self.stop();
@@ -547,6 +650,68 @@ mod sys {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Runs idle ticks until the window leaves its link and returns how many
+    /// it took, or `None` if it stayed past the grace period.
+    fn idle_ticks_until_leaving(demand: &DisplayLinkDemand) -> Option<u8> {
+        (1..=IDLE_TICKS_BEFORE_LEAVING + 1).find(|_| {
+            demand.begin_frame();
+            demand.end_frame()
+        })
+    }
+
+    #[test]
+    fn demand_leaves_the_link_only_after_an_idle_stretch() {
+        let demand = DisplayLinkDemand::default();
+        demand.started(true);
+
+        for _ in 1..IDLE_TICKS_BEFORE_LEAVING {
+            demand.begin_frame();
+            assert!(!demand.end_frame(), "a short idle stretch keeps the link");
+        }
+        demand.begin_frame();
+        demand.did_present();
+        assert!(!demand.end_frame(), "a tick that presented keeps the link");
+        for _ in 1..IDLE_TICKS_BEFORE_LEAVING {
+            demand.begin_frame();
+            assert!(!demand.end_frame(), "a present restarts the idle stretch");
+        }
+        demand.begin_frame();
+        assert!(!demand.wake(), "a subscribed window needs no resume");
+        assert!(!demand.end_frame(), "a frame request keeps the link");
+
+        assert_eq!(
+            idle_ticks_until_leaving(&demand),
+            Some(IDLE_TICKS_BEFORE_LEAVING),
+            "a frame request restarts the idle stretch, which then leaves",
+        );
+        demand.begin_frame();
+        assert!(!demand.end_frame(), "a straggler tick after leaving does nothing");
+    }
+
+    #[test]
+    fn demand_resumes_once_per_idle_period_and_only_while_active() {
+        let demand = DisplayLinkDemand::default();
+        assert!(!demand.wake(), "a window that never started stays idle");
+
+        demand.started(true);
+        assert!(idle_ticks_until_leaving(&demand).is_some());
+        assert!(demand.wake(), "the first request after leaving resumes");
+        assert!(!demand.wake(), "later requests share the queued resume");
+        assert!(demand.take_resume());
+        demand.started(true);
+        assert!(!demand.wake());
+
+        assert_eq!(
+            idle_ticks_until_leaving(&demand),
+            Some(IDLE_TICKS_BEFORE_LEAVING),
+            "a resumed window gets a full idle stretch",
+        );
+        assert!(demand.wake());
+        demand.stopped();
+        assert!(!demand.take_resume(), "a stop cancels the queued resume");
+        assert!(!demand.wake(), "a stopped window does not resume");
+    }
 
     #[test]
     fn host_timestamp_preserves_request_age_at_different_clock_rates() {

@@ -1,8 +1,8 @@
 diff --git a/src/window.rs b/src/window.rs
-index f24e027d21f295c4f13e67830f1b585946d0d584..827638264f405606365f0bdb5c36e186587437b7 100644
+index b50e0b1fda526d369d624f31846126039decf251..7b8d7c279cea3ec974b4a7bfab973b053ab9a9cb 100644
 --- a/src/window.rs
 +++ b/src/window.rs
-@@ -1484,11 +1484,10 @@ impl MacWindow {
+@@ -1564,11 +1564,10 @@ impl MacWindow {
  impl Drop for MacWindow {
      fn drop(&mut self) {
          let mut this = self.0.lock();
@@ -18,7 +18,7 @@ index f24e027d21f295c4f13e67830f1b585946d0d584..827638264f405606365f0bdb5c36e186
          // a cycle the delegate/`frame_source` teardown below cannot break. Drop
          // the adapter here so the native view, its `CAMetalLayer` and the
          // renderer's command queue are actually released with the window.
-@@ -2631,9 +2630,12 @@ impl PlatformWindow for MacWindow {
+@@ -2729,9 +2728,12 @@ impl PlatformWindow for MacWindow {
          };
          let action_handler = A11yActionHandler(callbacks.action);
  

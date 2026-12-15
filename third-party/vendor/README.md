@@ -263,8 +263,30 @@ so the quake smoke's echo after a canceled Quit timed out; `main` and a forced
 `CVDisplayLink` passed. In virtual machines, GPUI's earlier
 `CAMetalDisplayLink` source also stopped after a short burst while
 `CVDisplayLink` kept ticking, which the former `vm-display-link` patch handled.
-Drop the patch when `smoke:macos-quake` on real hardware and CI's macOS smokes
-pass with upstream's view link.
+Upstream replaced that source with the view link for other reasons: it
+scheduled drawables several frames ahead, needed manual display tracking, and
+froze windows after sleep.
+
+GPUI's `CVDisplayLink` registry has no demand pausing, so a visible idle window
+takes every tick. The patch adds `DisplayLinkDemand`: a window leaves the
+registry after `IDLE_TICKS_BEFORE_LEAVING` (30) ticks without a present or a
+frame request, and `schedule_frame` queues a main-queue task that rejoins the
+link and draws at once, because GPUI's frame waker must not take the window
+lock. The grace period keeps keystroke latency at `main`'s level; leaving
+after one idle tick cost about a frame.
+
+Under `CVDisplayLink` pacing, presented drawables queue for vsync and
+`nextDrawable` blocks the main thread for up to a frame, which delayed scroll
+snapshot replies past `bench:scroll`'s budget. The `gpui_platform_apple`
+`no-display-sync` patch turns off the layer's display sync, as proposed in
+GPUI's issue tracker, so a drawable stays free. Composited windows still
+update at vsync; direct-to-display presentation in native fullscreen may tear.
+
+[Window presentation](../../docs/agents/window-presentation.md#quake-windows)
+records the measurements. Apple deprecated `CVDisplayLink` in macOS 15. Drop
+`cv-display-link` and `no-display-sync` together when `smoke:macos-quake` on
+real hardware and CI's macOS smokes pass with upstream's view link, and the
+idle, scroll, and output-latency benchmarks stay within `main`'s range.
 
 ## GPUI keybinding loading without an App
 

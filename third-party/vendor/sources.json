@@ -121,7 +121,7 @@
         {
           "name": "cv-display-link",
           "file": "patches/gpui_platform_macos/cv-display-link.patch",
-          "description": "Pace every window with the shared CVDisplayLink registry instead of its view's CADisplayLink. A view link that AppKit recreates while a Quake window shows or hides can stay unpaused with a frame pending and never fire, so the window draws nothing."
+          "description": "Pace every window with the shared CVDisplayLink registry instead of its view's CADisplayLink, and leave the registry after 30 idle ticks until the next frame request. A view link that AppKit recreates while a Quake window shows or hides can stay unpaused with a frame pending and never fire, so the window draws nothing."
         },
         {
           "name": "accessibility-view-adapter",
@@ -145,6 +145,11 @@
           "name": "nerd-font-symbols",
           "file": "patches/gpui_platform_apple/nerd-font-symbols.patch",
           "description": "Load Symbols Nerd Font, which has no 'm' glyph, as a primary font: add it to the icon-font exception that already admits Segoe Fluent Icons. Huterm draws Nerd Font icons from that face and never measures it by its 'm'."
+        },
+        {
+          "name": "no-display-sync",
+          "file": "patches/gpui_platform_apple/no-display-sync.patch",
+          "description": "Turn off the macOS Metal layer's display sync so a presented drawable does not wait for vsync. Under cv-display-link's CVDisplayLink pacing, nextDrawable otherwise blocks the main thread for up to a frame while presented drawables wait, which delays scroll snapshot replies. Composited windows do not tear; direct-to-display presentation in native fullscreen may."
         }
       ]
     },

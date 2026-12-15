@@ -296,6 +296,26 @@ stopped issuing updates after a short burst while unpaused, while a
 runs, and CI therefore exercise the same frame source. GPUI's early draw after
 a key press, `draw_after_input`, needs the view link and stays inactive.
 
+GPUI's `CVDisplayLink` source ticks for as long as a window is visible: two
+idle windows took about 123 wakeups per second against `main`'s 3.4. The patch
+pauses on demand instead. A window leaves its display's link after
+`IDLE_TICKS_BEFORE_LEAVING` (30) consecutive ticks without a present or a
+frame request, and the next request rejoins the link and draws at once rather
+than waiting a tick. Leaving after a single idle tick matched `main`'s idle
+cost but put input frames about a frame behind: painted keystroke medians of
+9-12 ms against `main`'s 4.6-8.1 ms, and a failed 8 ms `bench:scroll` wakeup
+budget. With the grace period, keystrokes painted in 4.0-4.8 ms and echo in
+5.6-5.7 ms, at `main`'s idle cost.
+
+`bench:scroll` still failed its wakeup budget in 4 of 7 runs, because
+`nextDrawable` blocked the main thread for over 2 ms about 200 times a run, up
+to 12.9 ms: `CVDisplayLink` callbacks reach the main thread late enough that
+presented drawables queue for vsync. The `gpui_platform_apple`
+`no-display-sync` patch turns off the Metal layer's display sync, which cut
+the blocks to one or two a run, and `bench:scroll` passed 7 of 7. Composited
+windows still update at vsync; direct-to-display presentation, in native
+fullscreen with an opaque background, may tear.
+
 `CVDisplayLink` still stops while the window lacks the Visible occlusion bit.
 The `macos-offscreen-screen` patch remains for the maximized check and backing
 scale. The quake smoke's recreated window shows frame delivery indirectly:

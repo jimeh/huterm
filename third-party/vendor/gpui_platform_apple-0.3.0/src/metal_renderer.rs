@@ -197,6 +197,13 @@ impl MetalRenderer {
         // https://developer.apple.com/documentation/metal/managing-your-game-window-for-metal-in-macos
         layer.setOpaque(!transparent);
         layer.setMaximumDrawableCount(3);
+        // Huterm paces macOS frames with CVDisplayLink, whose callback reaches
+        // the main thread late enough that presented drawables queue for
+        // vsync and `nextDrawable` blocks for up to a frame. Presenting without
+        // display sync keeps a drawable free. Composited windows still update
+        // at vsync; direct-to-display presentation may tear.
+        #[cfg(target_os = "macos")]
+        layer.setDisplaySyncEnabled(false);
         // Allow texture reading for visual tests and UI automation screenshots
         // (captures without ScreenCaptureKit). Only debug builds pay the
         // presentation cost, even when `test-support` is compiled in.
