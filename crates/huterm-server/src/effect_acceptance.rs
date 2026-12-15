@@ -156,9 +156,11 @@ fn an_effect_goes_out_ahead_of_queued_update_frames() {
     world.peers[peer].batch = Some(16 << 10);
     world.peers[peer].write_rate = 1_000;
     // Varied text, so rows travel as text rather than fills.
-    for index in 0..terminals {
+    for (index, terminal) in
+        world.terminals.iter_mut().enumerate().take(terminals)
+    {
         for row in 0..40 {
-            world.terminals[index].write_line(&varied(row * 13 + index));
+            terminal.write_line(&varied(row * 13 + index));
         }
     }
     // Updates queue behind the batch being written.
@@ -782,9 +784,11 @@ fn an_effect_does_not_wait_behind_many_busy_viewers() {
     // the batch being written.
     world.peers[peer].batch = Some(16 << 10);
     world.peers[peer].write_rate = 16 << 10;
-    for index in 0..terminals {
+    for (index, terminal) in
+        world.terminals.iter_mut().enumerate().take(terminals)
+    {
         for row in 0..40 {
-            world.terminals[index].write_line(&varied(row * 13 + index));
+            terminal.write_line(&varied(row * 13 + index));
         }
     }
     world.step();

@@ -236,10 +236,11 @@ impl Drop for Server {
 /// `huterm` in its `HUTERM_BIN_DIR`, a scratch state root, and `shims`
 /// first on `PATH`.
 fn local_shell(features: &[ShellFeature]) -> (Shell, Directory) {
+    // Test binaries sit in `<profile>/build/<package>/<hash>/out`.
     let huterm = std::env::current_exe()
         .unwrap()
-        .parent()
-        .and_then(Path::parent)
+        .ancestors()
+        .nth(5)
         .unwrap()
         .join("huterm");
     assert!(

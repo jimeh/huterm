@@ -26,7 +26,7 @@ pub(crate) fn run() {
     crate::assets::application().run(move |cx| {
         crate::terminal_font::register_bundled_fonts(cx);
         println!("RENDERER_SMOKE application started");
-        cx.open_window(
+        cx.open_window_sync(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                     point(px(40.0), px(60.0)),

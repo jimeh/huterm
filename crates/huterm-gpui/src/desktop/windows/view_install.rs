@@ -497,8 +497,7 @@ impl WorkspaceView {
             .hierarchy
             .state()
             .tab(tab)
-            .map(TabNames::from_info)
-            .unwrap_or_default();
+            .map_or_default(TabNames::from_info);
         let mut panes = panes;
         // The tab's first pane in traversal order takes focus.
         in_layout_order(&mut panes, tab, cx);

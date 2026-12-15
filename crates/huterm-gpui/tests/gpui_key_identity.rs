@@ -1,9 +1,9 @@
 //! Compile the platform parsers' physical-key helpers directly.
 #[rustfmt::skip]
-#[path = "../../../third-party/vendor/gpui-pre-macos-0.3.11/src/key_identity.rs"]
+#[path = "../../../third-party/vendor/gpui_platform_macos-0.3.0/src/key_identity.rs"]
 mod macos;
 #[rustfmt::skip]
-#[path = "../../../third-party/vendor/gpui-pre-linux-0.3.11/src/linux/key_identity.rs"]
+#[path = "../../../third-party/vendor/gpui_platform_linux-0.3.0/src/linux/key_identity.rs"]
 mod linux;
 
 #[test]

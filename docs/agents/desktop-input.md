@@ -730,7 +730,7 @@ wheel, hover, link, and drop then reaches the terminal beneath.
 if the dim layer starts taking input.
 
 The sync and zoom indicator (`windows/pane_indicators.rs`) draws the
-same way: tessellated paths in a `canvas`, and state chips, with no
+same way: cached paths in a `canvas`, and state chips, with no
 listeners, cursor, hover style, or `occlude`. It draws after the divider
 lines and the rounded terminal corner beside a vertical tab bar, and the
 focus cue draws after it, inset by the look's width wherever it meets one of

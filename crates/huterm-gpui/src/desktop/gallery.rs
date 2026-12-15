@@ -131,7 +131,7 @@ pub(crate) fn run() {
         crate::terminal_font::register_bundled_fonts(cx);
         bind_keys(cx);
         let bounds = Bounds::centered(None, size(px(960.0), px(720.0)), cx);
-        let opened = cx.open_window(
+        let opened = cx.open_window_sync(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..WindowOptions::default()
@@ -1586,8 +1586,7 @@ impl Gallery {
     ) -> Vec<AnyElement> {
         let viewport = window.viewport_size();
         let mut overlays = Vec::new();
-        for index in 0..self.columns.len() {
-            let column = &self.columns[index];
+        for (index, column) in self.columns.iter().enumerate() {
             let swatch = column.tokens;
             let popover = column.popover.clone();
             let closer = popover.clone();

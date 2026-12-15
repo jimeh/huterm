@@ -1595,8 +1595,7 @@ impl WorkspaceView {
             .session_rows(cx)
             .iter()
             .find(|row| row.session == state.session)
-            .map(super::session_menu::SessionRow::detail)
-            .unwrap_or_default();
+            .map_or_default(super::session_menu::SessionRow::detail);
         let bounds_cell = Rc::clone(&self.session_sidebar_bounds);
         self.session_sidebar_drawn.set(true);
         let open = self.session_list == Some(SessionListAnchor::Sidebar);

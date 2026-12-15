@@ -409,7 +409,7 @@ fn open(
     let (mode, title, colors) =
         (wanted.mode, wanted.title.clone(), wanted.colors);
     let options = window_options(wanted.power_frame_limits);
-    let handle = match cx.open_window(options, move |_, cx| {
+    let handle = match cx.open_window_sync(options, move |_, cx| {
         cx.new(|_| DragPreviewView {
             mode,
             title,

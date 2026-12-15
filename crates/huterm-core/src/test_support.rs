@@ -232,9 +232,9 @@ pub(crate) const HELD: &str = "HELD:";
 /// job a session leader, so follow it with another command.
 #[cfg(unix)]
 pub(crate) fn foreground_job(report: Option<&str>) -> String {
-    let report = report
-        .map(|report| format!("{JOB_REPORT}={} ", shell_quote(report)))
-        .unwrap_or_default();
+    let report = report.map_or_default(|report| {
+        format!("{JOB_REPORT}={} ", shell_quote(report))
+    });
     format!("{report}{}", job_command("hold"))
 }
 
@@ -298,9 +298,7 @@ fn hold(report: Option<String>) {
     ttou.add(Signal::SIGTTOU);
     ttou.thread_block().unwrap();
     tcsetpgrp(&tty, getpid()).unwrap();
-    let report = report
-        .map(|report| format!("\x1b]{report}\x07"))
-        .unwrap_or_default();
+    let report = report.map_or_default(|report| format!("\x1b]{report}\x07"));
     write!(tty, "{report}{HELD}{};", getpid()).unwrap();
     // A canonical-mode read returns at most one line. After a hangup the
     // job lives on, as `sleep 30` would, so only a signal ends it early.

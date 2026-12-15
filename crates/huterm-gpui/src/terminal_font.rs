@@ -573,7 +573,8 @@ mod tests {
     #[test]
     fn native_registration_resolves_all_four_bundled_faces() {
         use gpui::PlatformTextSystem as _;
-        let platform = std::sync::Arc::new(gpui_apple::AppleTextSystem::new());
+        let platform =
+            std::sync::Arc::new(gpui_platform_apple::AppleTextSystem::new());
         let system = gpui::TextSystem::new(platform.clone());
         register_faces(&system, BUNDLED_FAMILY, BUNDLED_FACES).unwrap();
         let mut ids = Vec::new();
@@ -607,7 +608,7 @@ mod tests {
     fn native_registration_resolves_all_four_faces_without_system_fonts() {
         use gpui::PlatformTextSystem as _;
         let platform = std::sync::Arc::new(
-            gpui_wgpu::CosmicTextSystem::new_without_system_fonts(
+            gpui_renderer_wgpu::CosmicTextSystem::new_without_system_fonts(
                 BUNDLED_FAMILY,
             ),
         );
@@ -658,7 +659,7 @@ mod tests {
     #[test]
     fn rejected_font_bytes_fail_the_registration_postcondition() {
         let platform = std::sync::Arc::new(
-            gpui_wgpu::CosmicTextSystem::new_without_system_fonts(
+            gpui_renderer_wgpu::CosmicTextSystem::new_without_system_fonts(
                 BUNDLED_FAMILY,
             ),
         );

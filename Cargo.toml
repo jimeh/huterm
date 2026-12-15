@@ -1,13 +1,13 @@
 [workspace]
 members = ["crates/huterm-cli", "crates/huterm-client", "crates/huterm-config", "crates/huterm-core", "crates/huterm-ghostty", "crates/huterm-ghostty/bindgen", "crates/huterm-gpui", "crates/huterm-ipc-sim", "crates/huterm-procinfo", "crates/huterm-protocol", "crates/huterm-server", "crates/huterm-socket", "crates/huterm-state", "crates/huterm-ui", "crates/huterm-wire"]
-exclude = ["third-party/vendor/accesskit_macos-0.26.3", "third-party/vendor/global-hotkey-0.9.0", "third-party/vendor/gpui-pre-0.3.11", "third-party/vendor/gpui-pre-linux-0.3.11", "third-party/vendor/gpui-pre-macos-0.3.11", "third-party/vendor/portable-pty-0.9.0"]
+exclude = ["third-party/vendor/accesskit_macos-0.26.3", "third-party/vendor/global-hotkey-0.9.0", "third-party/vendor/gpui-0.3.0", "third-party/vendor/gpui_platform_apple-0.3.0", "third-party/vendor/gpui_platform_linux-0.3.0", "third-party/vendor/gpui_platform_macos-0.3.0", "third-party/vendor/gpui_renderer_wgpu-0.3.0", "third-party/vendor/portable-pty-0.9.0"]
 resolver = "2"
 
 [workspace.package]
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/jimeh/huterm"
-rust-version = "1.95"
+rust-version = "1.100"
 
 [workspace.dependencies]
 anyhow = "1.0.104"
@@ -16,8 +16,8 @@ async-executor = "=1.14.1"
 async-io = "=2.6.0"
 blocking = "=1.7.0"
 clap = { version = "=4.6.7", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
-gpui = { package = "gpui-pre", version = "=0.3.11", default-features = false, features = ["font-kit", "x11"] }
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.11", default-features = false, features = ["font-kit", "x11"] }
+gpui = { version = "=0.3.0", default-features = false, features = ["font-kit", "x11"] }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "x11"] }
 huterm-cli = { path = "crates/huterm-cli", version = "=0.36.0" } # x-release-please-version
 huterm-client = { path = "crates/huterm-client", version = "=0.36.0" } # x-release-please-version
 huterm-config = { path = "crates/huterm-config", version = "=0.36.0" } # x-release-please-version
@@ -49,6 +49,11 @@ missing_debug_implementations = "warn"
 nonstandard_style = { level = "deny", priority = -1 }
 rust_2018_idioms = { level = "deny", priority = -1 }
 unsafe_code = "deny"
+
+[workspace.lints.cargo]
+# Release Please bumps every crate's exact pin above, including huterm-cli,
+# which no workspace crate depends on.
+unused_workspace_dependencies = "allow"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
@@ -107,11 +112,11 @@ workspace = true
 [patch.crates-io]
 accesskit_macos = { path = "third-party/vendor/accesskit_macos-0.26.3" }
 global-hotkey = { path = "third-party/vendor/global-hotkey-0.9.0" }
-gpui-pre = { path = "third-party/vendor/gpui-pre-0.3.11" }
-gpui-pre-apple = { path = "third-party/vendor/gpui-pre-apple-0.3.11" }
-gpui-pre-linux = { path = "third-party/vendor/gpui-pre-linux-0.3.11" }
-gpui-pre-macos = { path = "third-party/vendor/gpui-pre-macos-0.3.11" }
-gpui-pre-wgpu = { path = "third-party/vendor/gpui-pre-wgpu-0.3.11" }
+gpui = { path = "third-party/vendor/gpui-0.3.0" }
+gpui_platform_apple = { path = "third-party/vendor/gpui_platform_apple-0.3.0" }
+gpui_platform_linux = { path = "third-party/vendor/gpui_platform_linux-0.3.0" }
+gpui_platform_macos = { path = "third-party/vendor/gpui_platform_macos-0.3.0" }
+gpui_renderer_wgpu = { path = "third-party/vendor/gpui_renderer_wgpu-0.3.0" }
 portable-pty = { path = "third-party/vendor/portable-pty-0.9.0" }
 
 # The IPC design simulation runs thousands of simulated milliseconds per

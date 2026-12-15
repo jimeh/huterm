@@ -438,10 +438,8 @@ mod tests {
                 } => format!(
                     "{id}{}{}{}",
                     if *enabled { "" } else { "!" },
-                    badge.map(|count| format!("#{count}")).unwrap_or_default(),
-                    key.as_ref()
-                        .map(|key| format!("@{}", key.key))
-                        .unwrap_or_default(),
+                    badge.map_or_default(|count| format!("#{count}")),
+                    key.as_ref().map_or_default(|key| format!("@{}", key.key)),
                 ),
                 NativeItem::Separator => "-".to_owned(),
                 NativeItem::Submenu { title, .. } => format!("{title}>"),

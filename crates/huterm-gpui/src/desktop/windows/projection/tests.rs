@@ -225,16 +225,13 @@ impl ReconcileTarget for Target<'_> {
             .iter()
             .find(|view| view.tab == tab)
             .map_or(0, |view| view.committed);
-        self.state
-            .tab(tab)
-            .map(|info| {
-                info.layout
-                    .panes()
-                    .into_iter()
-                    .map(|pane| (pane.id, committed))
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.state.tab(tab).map_or_default(|info| {
+            info.layout
+                .panes()
+                .into_iter()
+                .map(|pane| (pane.id, committed))
+                .collect()
+        })
     }
 
     fn drop_panes(&mut self, _tab: TabId, _panes: &[PaneId]) {}
@@ -320,10 +317,7 @@ fn push(
         tab: tab(value),
         committed,
         terminal_title: format!("title {value}"),
-        names: state
-            .tab(tab(value))
-            .map(TabNames::from_info)
-            .unwrap_or_default(),
+        names: state.tab(tab(value)).map_or_default(TabNames::from_info),
     });
     model.open_tab(
         fake.id,

@@ -371,15 +371,14 @@ impl Reopen {
             .remembered
             .iter()
             .position(|memory| memory.workspace == workspace)
-            .map(|index| {
+            .map_or_default(|index| {
                 let memory = self.remembered.remove(index);
                 Focus {
                     active: memory.active,
                     history: memory.history,
                     panes: memory.panes,
                 }
-            })
-            .unwrap_or_default();
+            });
         if let Some(layout) = &mut self.stashed {
             let shown = saved_memory(&NavigationMemory {
                 session: self.session,
@@ -499,17 +498,13 @@ pub(super) fn start_with(cx: &mut App, saved: Saved, base: TerminalCommand) {
     let runtime = Arc::clone(&cx.global::<Desktop>().runtime);
     let capture = saved.capture.clone();
     // Each saved window, and each stash, takes an attachment of its own.
-    let shown: Vec<u64> = saved
-        .layout
-        .as_ref()
-        .map(|layout| {
-            layout
-                .windows
-                .iter()
-                .map(|window| window.session.get())
-                .collect()
-        })
-        .unwrap_or_default();
+    let shown: Vec<u64> = saved.layout.as_ref().map_or_default(|layout| {
+        layout
+            .windows
+            .iter()
+            .map(|window| window.session.get())
+            .collect()
+    });
     let (sender, outcome) = async_channel::bounded(1);
     // Its own thread: spawning blocks for each terminal, and termination
     // waits for it to stop what it spawned.
@@ -1041,8 +1036,7 @@ fn plan(
     let windows = saved
         .layout
         .as_ref()
-        .map(|layout| layout.windows.as_slice())
-        .unwrap_or_default();
+        .map_or_default(|layout| layout.windows.as_slice());
     for (index, window) in windows.iter().enumerate() {
         let session = scoped_session(window.session);
         let Some((workspace, focus)) = scoped_navigation(

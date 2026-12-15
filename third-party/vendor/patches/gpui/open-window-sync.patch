@@ -1,0 +1,16 @@
+diff --git a/src/app.rs b/src/app.rs
+index afe7e6917c2675012b8b88dccb25d60b1efcd868..153123e02b10389d1b1f9130a4dd2a9cd70102b1 100644
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -1783,7 +1783,10 @@ impl App {
+         })
+     }
+ 
+-    pub(crate) fn open_window_sync<V: 'static + Render>(
++    /// Opens a new window within the current update and returns its handle, or
++    /// the platform's error. Unlike [`Self::open_window`], it does not check
++    /// whether the app is quitting.
++    pub fn open_window_sync<V: 'static + Render>(
+         &mut self,
+         options: crate::WindowOptions,
+         build_root_view: impl FnOnce(&mut Window, &mut App) -> Entity<V>,

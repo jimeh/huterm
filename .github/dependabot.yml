@@ -14,9 +14,9 @@ updates:
     ignore:
       - dependency-name: nix
         versions: [">= 0.30"]
-      # Snapshot crates pin each other exactly and three are vendored with
+      # GPUI's crates pin each other exactly and five are vendored with
       # patches; upgrade them together through the vendor workflow.
-      - dependency-name: "gpui-pre*"
+      - dependency-name: "gpui*"
       # Vendored with patches too: a version bump would leave the patch unused,
       # which Cargo only warns about. Upgrade through the vendor workflow.
       - dependency-name: global-hotkey
@@ -24,22 +24,18 @@ updates:
       # Must match GPUI's font-kit requirement so the dlopen feature unifies.
       - dependency-name: zed-font-kit
       # Pinned to the versions GPUI uses (see crates/huterm-gpui/Cargo.toml);
-      # they move with a gpui-pre upgrade.
+      # they move with a GPUI upgrade.
       - dependency-name: core-foundation
       - dependency-name: core-text
       - dependency-name: fontdb
       # Its 0.39 line needs accesskit 0.25, while GPUI and the vendored
-      # accesskit_macos use 0.24; it moves with a gpui-pre upgrade.
+      # accesskit_macos use 0.24; it moves with a GPUI upgrade.
       - dependency-name: accesskit_consumer
         versions: [">= 0.39"]
       # swash, under GPUI's Linux text stack, accepts skrifa up to 0.44; a newer
       # pin would stop sharing swash's copy and compile another.
       - dependency-name: skrifa
         versions: [">= 0.45"]
-      # Its 4.19 line moves to zbus 6 on Linux, while GPUI's AccessKit, ashpd,
-      # and oo7 use zbus 5, so a bump would compile a second zbus.
-      - dependency-name: notify-rust
-        versions: [">= 4.19"]
     groups:
       cargo:
         patterns: ["*"]

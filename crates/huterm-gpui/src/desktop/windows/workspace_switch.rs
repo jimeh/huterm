@@ -124,8 +124,7 @@ impl WorkspaceView {
                     .state()
                     .session_workspaces(session)
             })
-            .map(<[WorkspaceId]>::to_vec)
-            .unwrap_or_default()
+            .map_or_default(<[WorkspaceId]>::to_vec)
     }
 
     /// Whether the projection no longer holds the window's workspace in
@@ -306,15 +305,14 @@ impl WorkspaceView {
             let remembered: Vec<WorkspaceId> = desktop
                 .windows
                 .record(self.window)
-                .map(|record| {
+                .map_or_default(|record| {
                     record
                         .memory
                         .iter()
                         .filter(|memory| memory.session == session)
                         .map(|memory| memory.workspace)
                         .collect()
-                })
-                .unwrap_or_default();
+                });
             follow_target(desktop.hierarchy.state(), session, left, remembered)
                 .map(|target| (session, target))
         });

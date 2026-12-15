@@ -3796,7 +3796,7 @@ impl ScrollBenchmark {
         if !self.started {
             self.started = true;
             eprintln!(
-                "huterm-scroll environment revision={} profile=release os={} arch={} hardware={} display_scale={} gpui=gpui-pre-0.3.11 viewport={}x{} history={}",
+                "huterm-scroll environment revision={} profile=release os={} arch={} hardware={} display_scale={} gpui=gpui-0.3.0 viewport={}x{} history={}",
                 benchmark_environment("HUTERM_SCROLL_REVISION"),
                 std::env::consts::OS,
                 std::env::consts::ARCH,
@@ -4762,7 +4762,7 @@ fn paint_link_underline(
 ) {
     let cells =
         |value: u32| f32::from(u16::try_from(value).unwrap_or(u16::MAX));
-    window.paint_layer(grid, |window| {
+    window.paint_layer(|window| {
         for (start, columns) in link_segments(&link.cells) {
             let origin = grid.origin
                 + point(

@@ -2947,7 +2947,7 @@ impl SettingsView {
                 .keys
                 .inventory
                 .as_ref()
-                .map(|inventory| {
+                .map_or_default(|inventory| {
                     inventory
                         .bindings
                         .iter()
@@ -2958,7 +2958,6 @@ impl SettingsView {
                         .map(|listed| listed.binding.key.clone())
                         .collect::<Vec<_>>()
                 })
-                .unwrap_or_default()
                 .into_iter()
                 .chain(
                     globals

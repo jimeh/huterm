@@ -3107,13 +3107,12 @@ impl RawKeybinding {
             Some(toml::Value::Table(table)) => Some(table),
             Some(toml::Value::Array(_)) => {
                 let names = huterm_protocol::lookup(&self.command)
-                    .map(|spec| {
+                    .map_or_default(|spec| {
                         spec.args
                             .iter()
                             .map(|argument| argument.name)
                             .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default();
+                    });
                 let expected = if names.is_empty() {
                     "no arguments".to_owned()
                 } else {

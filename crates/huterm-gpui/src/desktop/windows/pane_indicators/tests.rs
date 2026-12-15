@@ -485,7 +485,7 @@ fn a_dotted_closed_outline_keeps_its_rhythm_across_the_seam() {
 }
 
 #[test]
-fn a_dotted_hairline_around_a_4k_area_splits_into_paths_that_all_build() {
+fn a_dotted_hairline_around_a_4k_area_builds_as_one_path() {
     for scale in [1.0, 2.0] {
         let key = PathKey {
             area: Bounds::new(
@@ -501,32 +501,8 @@ fn a_dotted_hairline_around_a_4k_area_splits_into_paths_that_all_build() {
         };
         let painted = paint(&key);
         assert_eq!(painted.failed, 0, "scale {scale}");
-        assert!(
-            painted.paths.len() > 1,
-            "scale {scale}: one path of every dot"
-        );
-        assert!(
-            painted
-                .paths
-                .iter()
-                .all(|path| !path.path.vertices.is_empty())
-        );
+        assert_eq!(painted.paths.len(), 1, "scale {scale}: one path of dots");
     }
-}
-
-#[test]
-fn one_path_past_lyons_vertex_index_fails_to_build() {
-    // The limit the chunking keeps under: 9,000 octagons hold 72,000
-    // vertices, past `u16`.
-    let mut builder = PathBuilder::fill();
-    for index in 0..9_000_u16 {
-        let center = Pt {
-            x: f32::from(index % 100) * 4.0,
-            y: f32::from(index / 100) * 4.0,
-        };
-        builder.add_polygon(&dot_polygon(center, 1.0, 8), true);
-    }
-    assert!(builder.build().is_err());
 }
 
 #[test]

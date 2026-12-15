@@ -500,7 +500,7 @@ impl SlotEditor {
         if is_identity(slot.spec.kind) {
             return String::new();
         }
-        slot.value.as_ref().map(scalar_text).unwrap_or_default()
+        slot.value.as_ref().map_or_default(scalar_text)
     }
 
     /// Turns a protocol error into a sentence for the palette.

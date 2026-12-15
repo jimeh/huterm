@@ -151,11 +151,9 @@ pub(super) fn switching(cx: &mut App, window: AnyWindowHandle) -> bool {
 pub(super) fn shown_tabs(cx: &mut App, window: AnyWindowHandle) -> Vec<TabId> {
     window
         .update(cx, |root, _, cx| {
-            root.downcast::<WorkspaceView>()
-                .map(|view| {
-                    view.read(cx).tabs.iter().map(|tab| tab.id).collect()
-                })
-                .unwrap_or_default()
+            root.downcast::<WorkspaceView>().map_or_default(|view| {
+                view.read(cx).tabs.iter().map(|tab| tab.id).collect()
+            })
         })
         .unwrap_or_default()
 }
