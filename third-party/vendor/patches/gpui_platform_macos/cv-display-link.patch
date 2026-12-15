@@ -1,5 +1,5 @@
 diff --git a/src/display_link.rs b/src/display_link.rs
-index d1ccbf7ce6cae8cb730b83bc26d2a559a4b20aab..4439f529c481ae4322aa1f97452aea3052e0ead2 100644
+index d1ccbf7ce6cae8cb730b83bc26d2a559a4b20aab..ce74fc10f8a08a861a6365363844bcc78cf043e0 100644
 --- a/src/display_link.rs
 +++ b/src/display_link.rs
 @@ -1,8 +1,11 @@
@@ -17,18 +17,30 @@ index d1ccbf7ce6cae8cb730b83bc26d2a559a4b20aab..4439f529c481ae4322aa1f97452aea30
  //!
  //! CVDisplayLink has no safe teardown: `CVDisplayLinkStop` merely flags the
  //! link's io thread to exit "soon" and returns immediately, and there is no
-@@ -64,6 +67,7 @@ use gpui::{FrameRequestSource, PlatformFrameSignal};
- use gpui_scheduler::Instant;
- use gpui_util::ResultExt;
- use std::{
-+    cell::Cell,
-     collections::{BTreeMap, btree_map},
-     ffi::c_void,
-     sync::{Arc, Mutex, MutexGuard, PoisonError},
-@@ -352,6 +356,106 @@ impl WindowFrameSource {
-     }
- }
+@@ -70,6 +73,10 @@ use std::{
+     time::Duration,
+ };
  
++#[path = "display_link_demand.rs"]
++mod demand;
++pub use demand::DisplayLinkDemand;
++
+ static REGISTRY: Mutex<Registry> = Mutex::new(Registry::new());
+ 
+ struct Registry {
+diff --git a/src/display_link_demand.rs b/src/display_link_demand.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..399d7069d5a27ff3b61506af13ad9487dda2db45
+--- /dev/null
++++ b/src/display_link_demand.rs
+@@ -0,0 +1,106 @@
++//! Frame demand for windows paced by the shared `CVDisplayLink` registry.
++//!
++//! Kept free of platform dependencies so Huterm's `gpui_display_link_demand`
++//! integration test can compile it directly.
++
++use std::cell::Cell;
++
 +/// Consecutive idle ticks after which a window leaves its display's link.
 +///
 +/// Rejoining the link waits for a main-queue turn and then the link's next
@@ -128,81 +140,8 @@ index d1ccbf7ce6cae8cb730b83bc26d2a559a4b20aab..4439f529c481ae4322aa1f97452aea30
 +        pause
 +    }
 +}
-+
- impl Drop for WindowFrameSource {
-     fn drop(&mut self) {
-         self.stop();
-@@ -547,6 +651,68 @@ mod sys {
- mod tests {
-     use super::*;
- 
-+    /// Runs idle ticks until the window leaves its link and returns how many
-+    /// it took, or `None` if it stayed past the grace period.
-+    fn idle_ticks_until_leaving(demand: &DisplayLinkDemand) -> Option<u8> {
-+        (1..=IDLE_TICKS_BEFORE_LEAVING + 1).find(|_| {
-+            demand.begin_frame();
-+            demand.end_frame()
-+        })
-+    }
-+
-+    #[test]
-+    fn demand_leaves_the_link_only_after_an_idle_stretch() {
-+        let demand = DisplayLinkDemand::default();
-+        demand.started(true);
-+
-+        for _ in 1..IDLE_TICKS_BEFORE_LEAVING {
-+            demand.begin_frame();
-+            assert!(!demand.end_frame(), "a short idle stretch keeps the link");
-+        }
-+        demand.begin_frame();
-+        demand.did_present();
-+        assert!(!demand.end_frame(), "a tick that presented keeps the link");
-+        for _ in 1..IDLE_TICKS_BEFORE_LEAVING {
-+            demand.begin_frame();
-+            assert!(!demand.end_frame(), "a present restarts the idle stretch");
-+        }
-+        demand.begin_frame();
-+        assert!(!demand.wake(), "a subscribed window needs no resume");
-+        assert!(!demand.end_frame(), "a frame request keeps the link");
-+
-+        assert_eq!(
-+            idle_ticks_until_leaving(&demand),
-+            Some(IDLE_TICKS_BEFORE_LEAVING),
-+            "a frame request restarts the idle stretch, which then leaves",
-+        );
-+        demand.begin_frame();
-+        assert!(!demand.end_frame(), "a straggler tick after leaving does nothing");
-+    }
-+
-+    #[test]
-+    fn demand_resumes_once_per_idle_period_and_only_while_active() {
-+        let demand = DisplayLinkDemand::default();
-+        assert!(!demand.wake(), "a window that never started stays idle");
-+
-+        demand.started(true);
-+        assert!(idle_ticks_until_leaving(&demand).is_some());
-+        assert!(demand.wake(), "the first request after leaving resumes");
-+        assert!(!demand.wake(), "later requests share the queued resume");
-+        assert!(demand.take_resume());
-+        demand.started(true);
-+        assert!(!demand.wake());
-+
-+        assert_eq!(
-+            idle_ticks_until_leaving(&demand),
-+            Some(IDLE_TICKS_BEFORE_LEAVING),
-+            "a resumed window gets a full idle stretch",
-+        );
-+        assert!(demand.wake());
-+        demand.stopped();
-+        assert!(!demand.take_resume(), "a stop cancels the queued resume");
-+        assert!(!demand.wake(), "a stopped window does not resume");
-+    }
-+
-     #[test]
-     fn host_timestamp_preserves_request_age_at_different_clock_rates() {
-         let received_at = Instant::now();
 diff --git a/src/window.rs b/src/window.rs
-index 80de0d2b9c170f0659d5c201bc4c602879f16d49..b50e0b1fda526d369d624f31846126039decf251 100644
+index 80de0d2b9c170f0659d5c201bc4c602879f16d49..94dae86af9141aea37414979880afe220e5ee890 100644
 --- a/src/window.rs
 +++ b/src/window.rs
 @@ -1,5 +1,5 @@
@@ -438,7 +377,20 @@ index 80de0d2b9c170f0659d5c201bc4c602879f16d49..b50e0b1fda526d369d624f3184612603
          let view_link = Rc::downgrade(self.2.as_ref()?);
          Some(Rc::new(move || {
              if let Some(view_link) = view_link.upgrade() {
-@@ -3785,13 +3887,22 @@ extern "C" fn step(view: *mut c_void) {
+@@ -3775,6 +3877,12 @@ extern "C" fn step(view: *mut c_void) {
+     let view = view as *mut AnyObject;
+     let window_state = unsafe { get_window_state(&*view) };
+     let mut lock = window_state.lock();
++    // A tick the link queued before the window left it can still arrive, for
++    // example after occlusion. A frame request since then queued a resume,
++    // so skipping the tick drops no demand.
++    if !lock.display_link_demand.subscribed() {
++        return;
++    }
+ 
+     if let Some(mut callback) = lock.request_frame_callback.take() {
+         let signal = match &lock.frame_source {
+@@ -3785,13 +3893,22 @@ extern "C" fn step(view: *mut c_void) {
              (None, FrameRequestSource::NativeCallback),
              |(at, source)| (Some(at), source),
          );

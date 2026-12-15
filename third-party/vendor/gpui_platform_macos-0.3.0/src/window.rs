@@ -3879,6 +3879,12 @@ extern "C" fn step(view: *mut c_void) {
     let view = view as *mut AnyObject;
     let window_state = unsafe { get_window_state(&*view) };
     let mut lock = window_state.lock();
+    // A tick the link queued before the window left it can still arrive, for
+    // example after occlusion. A frame request since then queued a resume,
+    // so skipping the tick drops no demand.
+    if !lock.display_link_demand.subscribed() {
+        return;
+    }
 
     if let Some(mut callback) = lock.request_frame_callback.take() {
         let signal = match &lock.frame_source {

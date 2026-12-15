@@ -12,11 +12,11 @@ window-bounds, and synchronous window-opening patches. Its Linux platform crate
 (`gpui_platform_linux`) has X11 file-drop, key-repeat, native key identity,
 accessibility window-bounds, and bounded notification-wait patches. Its macOS
 platform crate (`gpui_platform_macos`) has offscreen-screen, per-window
-frame-constraint, native key identity, virtual-machine display-link, and
+frame-constraint, native key identity, `CVDisplayLink` frame-source, and
 accessibility view adapter patches. Its Apple and wgpu text-system crates
 (`gpui_platform_apple` and `gpui_renderer_wgpu`) have the icon-font exception
-patch. AccessKit's macOS adapter has the terminal text patches described
-below.
+patch, and the Apple crate also turns off Metal display sync. AccessKit's
+macOS adapter has the terminal text patches described below.
 
 Normal Cargo builds use the fully patched vendored source through
 `[patch.crates-io]`. They do not apply patches. Verify the recipe with:
@@ -270,9 +270,12 @@ froze windows after sleep.
 GPUI's `CVDisplayLink` registry has no demand pausing, so a visible idle window
 takes every tick. The patch adds `DisplayLinkDemand`: a window leaves the
 registry after `IDLE_TICKS_BEFORE_LEAVING` (30) ticks without a present or a
-frame request, and `schedule_frame` queues a main-queue task that rejoins the
-link and draws at once, because GPUI's frame waker must not take the window
-lock. The grace period keeps keystroke latency at `main`'s level; leaving
+frame request. The next `schedule_frame` or frame-waker call queues a
+main-queue task that rejoins the link and draws at once, because GPUI's frame
+waker must not take the window lock, and `step` ignores ticks the link queued
+before the window left it. The tracker lives in `display_link_demand.rs`, which
+`huterm-gpui`'s `gpui_display_link_demand` test compiles directly. The grace
+period keeps keystroke latency at `main`'s level; leaving
 after one idle tick cost about a frame.
 
 Under `CVDisplayLink` pacing, presented drawables queue for vsync and
