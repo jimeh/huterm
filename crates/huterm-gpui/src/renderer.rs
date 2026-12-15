@@ -3,6 +3,7 @@ mod builtin;
 pub(crate) mod smoke;
 mod symbols;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
@@ -821,6 +822,46 @@ struct PreparedRow {
     glyphs: Vec<PreparedGlyph>,
     underlines: Vec<PreparedDecoration>,
     strikeouts: Vec<PreparedDecoration>,
+    builtin_paths: RefCell<BuiltinPaths>,
+}
+
+/// A row's built-in glyph paths, built when it last painted at `origin`.
+/// GPUI paths cannot move once built, so a row painted elsewhere, as after
+/// scrolling, builds them again; rebuilt rows start empty.
+#[derive(Clone, Default)]
+struct BuiltinPaths {
+    origin: Option<Point<Pixels>>,
+    paths: Vec<Option<gpui::Path>>,
+}
+
+impl BuiltinPaths {
+    /// Builds the paths of `glyphs` for the row at `row_index`, unless they
+    /// were already built there.
+    fn build_at(
+        &mut self,
+        glyphs: &[PreparedGlyph],
+        grid_origin: Point<Pixels>,
+        row_index: usize,
+        metrics: GridMetrics,
+    ) {
+        let row_origin = cell_origin(grid_origin, 0, row_index, metrics);
+        if self.origin == Some(row_origin) {
+            return;
+        }
+        self.paths.clear();
+        for glyph in glyphs {
+            if let GlyphContent::Builtin(geometry) = &glyph.content {
+                let origin = cell_origin(
+                    grid_origin,
+                    usize::from(glyph.column),
+                    row_index,
+                    metrics,
+                );
+                geometry.build_paths(origin, &mut self.paths);
+            }
+        }
+        self.origin = Some(row_origin);
+    }
 }
 
 #[derive(Clone)]
@@ -1086,6 +1127,9 @@ fn paint_row(
     foreground: impl Fn(u16, Hsla) -> Hsla,
     decoration_color: impl Fn(Hsla) -> Hsla,
 ) {
+    let mut builtin_paths = row.builtin_paths.borrow_mut();
+    builtin_paths.build_at(&row.glyphs, grid_origin, row_index, metrics);
+    let mut built_paths = builtin_paths.paths.as_slice();
     for glyph in &row.glyphs {
         let origin = cell_origin(
             grid_origin,
@@ -1095,9 +1139,12 @@ fn paint_row(
         );
         let (layout, offset) = match &glyph.content {
             GlyphContent::Builtin(geometry) => {
+                let (paths, rest) = built_paths.split_at(geometry.path_count());
+                built_paths = rest;
                 geometry.paint(
                     origin,
                     foreground(glyph.column, glyph.color),
+                    paths,
                     window,
                 );
                 continue;

@@ -261,7 +261,7 @@ impl Geometry {
 
     /// Rectangle and path primitives emitted by every paint of this glyph.
     pub(super) fn primitive_counts(&self) -> (usize, usize) {
-        (self.rectangles.len(), self.strokes.len() + self.fills.len())
+        (self.rectangles.len(), self.path_count())
     }
 
     fn shapes(&self) -> impl Iterator<Item = (&ShapePath, bool)> {
@@ -269,10 +269,32 @@ impl Geometry {
         strokes.chain(self.fills.iter().map(|shape| (shape, true)))
     }
 
+    /// The number of entries [`Self::build_paths`] appends.
+    pub(super) fn path_count(&self) -> usize {
+        self.strokes.len() + self.fills.len()
+    }
+
+    /// Appends this glyph's paths built at `origin`, one entry per shape.
+    /// GPUI paths cannot move once built, so callers keep them for as long
+    /// as the glyph paints at the same origin.
+    pub(super) fn build_paths(
+        &self,
+        origin: Point<Pixels>,
+        paths: &mut Vec<Option<gpui::Path>>,
+    ) {
+        paths.extend(
+            self.shapes()
+                .map(|(shape, filled)| shape.build(origin, filled).ok()),
+        );
+    }
+
+    /// Paints the glyph at `origin` with `paths` from [`Self::build_paths`]
+    /// at the same origin.
     pub(super) fn paint(
         &self,
         origin: Point<Pixels>,
         color: Hsla,
+        paths: &[Option<gpui::Path>],
         window: &mut Window,
     ) {
         // `Canvas::shaded_rect` clamps rectangles to the cell.
@@ -287,21 +309,17 @@ impl Geometry {
                 tint,
             ));
         }
-        if self.strokes.is_empty() && self.fills.is_empty() {
+        if paths.is_empty() {
             return;
         }
         // Diagonal strokes overshoot the cell, so only paths need the mask.
-        // GPUI's paths are opaque once built and are binned into device-pixel
-        // tiles on every paint, so each paint builds them at its origin.
         window.with_content_mask(
             Some(gpui::ContentMask {
                 bounds: Bounds::new(origin, self.size),
             }),
             |window| {
-                for (shape, filled) in self.shapes() {
-                    if let Ok(path) = shape.build(origin, filled) {
-                        window.paint_path(path, color);
-                    }
+                for path in paths.iter().flatten() {
+                    window.paint_path(path.clone(), color);
                 }
             },
         );

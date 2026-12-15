@@ -731,7 +731,8 @@ Every primitive painted outside a layer costs a bounds-tree insertion, so paint
 per-cell primitives inside grid-sized layers. Inside one layer GPUI draws all
 quads, then paths, underlines, and sprites, so a quad that must cover glyphs,
 such as the block cursor, needs a later layer or an unlayered paint after it.
-Tessellate built-in paths once per geometry, never per paint.
+Build built-in paths once per row origin and reuse them across paints. GPUI's
+`Path` cannot be translated, so a row that paints at a new origin rebuilds them.
 
 Nerd Font icons draw from the bundled Symbols Nerd Font through
 `renderer/symbols`, not GPUI's fallback, which Linux lacks. Only standalone
