@@ -7174,9 +7174,9 @@
       ]
     },
     {
-      "id": "serde@1.0.229",
+      "id": "serde@1.0.230",
       "name": "serde",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "kind": "Rust crate",
       "license": "MIT OR Apache-2.0",
       "used": "MIT",
@@ -7214,9 +7214,9 @@
       ]
     },
     {
-      "id": "serde_core@1.0.229",
+      "id": "serde_core@1.0.230",
       "name": "serde_core",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "kind": "Rust crate",
       "license": "MIT OR Apache-2.0",
       "used": "MIT",
