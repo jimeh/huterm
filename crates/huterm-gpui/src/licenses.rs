@@ -222,7 +222,11 @@ fn locations(executable: Option<&Path>, is_macos: bool) -> Vec<PathBuf> {
     // four, in `build/<package>/<hash>/out`.
     let profile = match directory.file_name().and_then(OsStr::to_str) {
         Some("examples") => directory.parent(),
-        Some("out") => directory.ancestors().nth(4),
+        Some("out") => directory
+            .ancestors()
+            .nth(3)
+            .filter(|build| build.file_name() == Some(OsStr::new("build")))
+            .and_then(Path::parent),
         _ => Some(directory),
     };
     // Only Cargo's own `target` directory, directly above the profile or
@@ -404,6 +408,17 @@ mod tests {
             let found = locations(Some(Path::new(executable)), false);
             assert_eq!(found.last(), Some(&checkout), "{executable}");
         }
+        // An `out` directory is a test binary's only under Cargo's `build`.
+        let stray = locations(
+            Some(Path::new("/work/target/a/b/c/d/out/huterm-gui")),
+            false,
+        );
+        assert!(
+            !stray
+                .iter()
+                .any(|path| path.starts_with("/work/third-party")),
+            "{stray:?}"
+        );
     }
 
     #[test]

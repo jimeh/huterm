@@ -119,9 +119,9 @@
           "description": "Preserve native layout, raw Shift, and US physical key identity for terminal keyboard encoding without changing Keystroke binding equality."
         },
         {
-          "name": "vm-display-link",
-          "file": "patches/gpui_platform_macos/vm-display-link.patch",
-          "description": "Pace windows with CVDisplayLink instead of CAMetalDisplayLink when kern.hv_vmm_present reports a virtual machine, where the Metal link stops issuing updates, and print the selected frame source once when GPUI_FRAME_SOURCE_DEBUG is set."
+          "name": "cv-display-link",
+          "file": "patches/gpui_platform_macos/cv-display-link.patch",
+          "description": "Pace every window with the shared CVDisplayLink registry instead of its view's CADisplayLink. A view link that AppKit recreates while a Quake window shows or hides can stay unpaused with a frame pending and never fire, so the window draws nothing."
         },
         {
           "name": "accessibility-view-adapter",

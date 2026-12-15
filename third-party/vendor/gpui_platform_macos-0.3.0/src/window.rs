@@ -663,66 +663,22 @@ unsafe fn apply_simple_fullscreen_plan(
     }
 }
 
-/// What paces a window's frames. The choice depends only on the OS version
-/// and whether it runs in a virtual machine, so it is made once per window.
+/// What paces a window's frames. The choice is made once per window.
 enum FrameSource {
     /// macOS 14+: the view's `CADisplayLink`.
     View(Rc<DisplayLinkFrames>),
-    /// Earlier systems and virtual machines: the shared `CVDisplayLink`
-    /// registry, joined on first start.
+    /// Earlier systems, and every window while [`uses_view_frame_source`]
+    /// returns false: the shared `CVDisplayLink` registry, joined on first
+    /// start.
     DisplayLink(Option<WindowFrameSource>),
 }
 
-/// Whether windows are paced by their view's `CADisplayLink`. On
-/// Apple-virtualized displays (`kern.hv_vmm_present` is 1) the Core Animation
-/// display links stop issuing updates after a short burst while
-/// `CVDisplayLink` keeps ticking, so virtual machines keep `CVDisplayLink`.
-/// Set `GPUI_FRAME_SOURCE_DEBUG` to print the choice once.
+/// Whether windows are paced by their view's `CADisplayLink`. Huterm keeps
+/// every window on `CVDisplayLink`: a view link recreated while a window
+/// animates on or off screen can stay unpaused with a frame pending and never
+/// fire, so the window draws nothing.
 fn uses_view_frame_source() -> bool {
-    static USES_VIEW: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *USES_VIEW.get_or_init(|| {
-        let hv_vmm_present = hv_vmm_present();
-        let view = is_macos_version_at_least(NSOperatingSystemVersion {
-            majorVersion: 14,
-            minorVersion: 0,
-            patchVersion: 0,
-        }) && hv_vmm_present != Some(1);
-        if std::env::var_os("GPUI_FRAME_SOURCE_DEBUG").is_some() {
-            eprintln!(
-                "gpui: frame source {}, kern.hv_vmm_present={}",
-                if view { "CADisplayLink" } else { "CVDisplayLink" },
-                hv_vmm_present.map_or_else(|| "unavailable".to_string(), |value| value.to_string())
-            );
-        }
-        view
-    })
-}
-
-/// The `kern.hv_vmm_present` sysctl: 1 in a virtual machine, 0 on hardware, or
-/// `None` when the kernel does not report it.
-fn hv_vmm_present() -> Option<i32> {
-    unsafe extern "C" {
-        fn sysctlbyname(
-            name: *const std::ffi::c_char,
-            oldp: *mut c_void,
-            oldlenp: *mut usize,
-            newp: *mut c_void,
-            newlen: usize,
-        ) -> std::ffi::c_int;
-    }
-    let mut value: i32 = 0;
-    let mut len = mem::size_of::<i32>();
-    // SAFETY: the name is NUL-terminated and `value` has room for `len` bytes.
-    let status = unsafe {
-        sysctlbyname(
-            c"kern.hv_vmm_present".as_ptr(),
-            (&raw mut value).cast(),
-            &mut len,
-            ptr::null_mut(),
-            0,
-        )
-    };
-    (status == 0 && len == mem::size_of::<i32>()).then_some(value)
+    false
 }
 
 struct MacWindowState {

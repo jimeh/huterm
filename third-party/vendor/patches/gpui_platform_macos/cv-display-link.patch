@@ -1,0 +1,63 @@
+diff --git a/src/display_link.rs b/src/display_link.rs
+index d1ccbf7ce6cae8cb730b83bc26d2a559a4b20aab..40571ade73a965cdeba6a221df06e27497d96bbb 100644
+--- a/src/display_link.rs
++++ b/src/display_link.rs
+@@ -1,8 +1,9 @@
+ //! Frame pacing for macOS windows.
+ //!
+-//! On macOS 14 and later a window is paced by its view's `CADisplayLink`
+-//! ([`gpui_platform_apple::display_link::DisplayLink`]). Earlier systems use the shared
+-//! `CVDisplayLink` registry described below ([`WindowFrameSource`]).
++//! GPUI paces a window on macOS 14 and later by its view's `CADisplayLink`
++//! ([`gpui_platform_apple::display_link::DisplayLink`]). Huterm paces every
++//! window with the shared `CVDisplayLink` registry described below
++//! ([`WindowFrameSource`]), as GPUI does on earlier systems.
+ //!
+ //! CVDisplayLink has no safe teardown: `CVDisplayLinkStop` merely flags the
+ //! link's io thread to exit "soon" and returns immediately, and there is no
+diff --git a/src/window.rs b/src/window.rs
+index 80de0d2b9c170f0659d5c201bc4c602879f16d49..f24e027d21f295c4f13e67830f1b585946d0d584 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -663,15 +663,24 @@ unsafe fn apply_simple_fullscreen_plan(
+     }
+ }
+ 
+-/// What paces a window's frames. The choice depends only on the OS version,
+-/// so it is made once per window.
++/// What paces a window's frames. The choice is made once per window.
+ enum FrameSource {
+     /// macOS 14+: the view's `CADisplayLink`.
+     View(Rc<DisplayLinkFrames>),
+-    /// Earlier systems: the shared `CVDisplayLink` registry, joined on first start.
++    /// Earlier systems, and every window while [`uses_view_frame_source`]
++    /// returns false: the shared `CVDisplayLink` registry, joined on first
++    /// start.
+     DisplayLink(Option<WindowFrameSource>),
+ }
+ 
++/// Whether windows are paced by their view's `CADisplayLink`. Huterm keeps
++/// every window on `CVDisplayLink`: a view link recreated while a window
++/// animates on or off screen can stay unpaused with a frame pending and never
++/// fire, so the window draws nothing.
++fn uses_view_frame_source() -> bool {
++    false
++}
++
+ struct MacWindowState {
+     handle: AnyWindowHandle,
+     foreground_executor: ForegroundExecutor,
+@@ -1160,12 +1169,7 @@ impl MacWindow {
+             let native_view_ptr = NonNull::new_unchecked(native_view);
+             let mut view_link = None;
+             let state = Rc::new_cyclic(|weak_state| {
+-                let frames = is_macos_version_at_least(NSOperatingSystemVersion {
+-                    majorVersion: 14,
+-                    minorVersion: 0,
+-                    patchVersion: 0,
+-                })
+-                .then(|| {
++                let frames = uses_view_frame_source().then(|| {
+                     let weak_state = weak_state.clone();
+                     let native_view = native_view_ptr.cast::<NSView>();
+                     Rc::new(DisplayLinkFrames::new(

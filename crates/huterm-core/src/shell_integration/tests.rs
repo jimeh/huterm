@@ -254,9 +254,16 @@ fn planner_path_is_opt_in_and_resources_are_executable_relative() {
     ] {
         assert!(
             resource_candidates(Path::new(binary), false)
-                .contains(&PathBuf::from("/repo/assets"))
+                .contains(&PathBuf::from("/repo/assets")),
+            "{binary}"
         );
     }
+    // Only Cargo's test layout searches from its profile directory, so a
+    // deeply installed binary never reaches an unrelated checkout's assets.
+    assert!(
+        !resource_candidates(Path::new("/work/a/b/c/d/e/bin/huterm"), false)
+            .contains(&PathBuf::from("/work/assets"))
+    );
     assert!(
         resource_candidates(Path::new("/app/Contents/MacOS/huterm"), true)
             .contains(&PathBuf::from("/app/Contents/Resources"))

@@ -1,9 +1,9 @@
 //! Frame pacing for macOS windows.
 //!
-//! On macOS 14 and later a window is paced by its view's `CADisplayLink`
-//! ([`gpui_platform_apple::display_link::DisplayLink`]). Earlier systems and
-//! virtual machines use the shared `CVDisplayLink` registry described below
-//! ([`WindowFrameSource`]).
+//! GPUI paces a window on macOS 14 and later by its view's `CADisplayLink`
+//! ([`gpui_platform_apple::display_link::DisplayLink`]). Huterm paces every
+//! window with the shared `CVDisplayLink` registry described below
+//! ([`WindowFrameSource`]), as GPUI does on earlier systems.
 //!
 //! CVDisplayLink has no safe teardown: `CVDisplayLinkStop` merely flags the
 //! link's io thread to exit "soon" and returns immediately, and there is no

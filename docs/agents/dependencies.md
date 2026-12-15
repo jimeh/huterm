@@ -255,11 +255,11 @@ macOS and Linux populate it before normalization. Drop them when a reviewed
 release supplies equivalent native identity. The vendor README records the
 platform derivation and required input-smoke checks.
 
-The `gpui_platform_macos` `vm-display-link` patch keeps `CVDisplayLink` frame
-pacing when `kern.hv_vmm_present` reports a virtual machine. Drop it when a
-reviewed release delivers view display-link frames on GitHub's macOS runners;
-CI's macOS smokes are the check. [Window presentation](window-presentation.md)
-records the evidence.
+The `gpui_platform_macos` `cv-display-link` patch paces every window with
+`CVDisplayLink`, because GPUI's view `CADisplayLink` can stop firing while a
+quake window shows or hides. Drop it when a reviewed release passes
+`smoke:macos-quake` on real hardware and CI's macOS smokes with the view link.
+[Window presentation](window-presentation.md) records the evidence.
 
 The `gpui_platform_apple` and `gpui_renderer_wgpu` `nerd-font-symbols` patches
 let the bundled Symbols Nerd Font load as a primary font. Both text systems skip

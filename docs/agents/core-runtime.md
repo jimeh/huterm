@@ -132,7 +132,8 @@ disables global compinit, and restoration assertions compare against the same
 shell's plain startup to account for system snippets.
 Development resource discovery searches up to six executable-directory
 ancestors for `assets/shell-integration`, after packaged layouts, to cover
-custom Cargo target directories within the checkout.
+custom Cargo target directories within the checkout. A test binary in Cargo's
+`<profile>/build/<package>/<hash>/out` searches from its profile directory.
 
 Core exports `HUTERM_SHELL_FEATURES` as the enabled features in the order
 `path,ssh_env,ssh_terminfo,sudo`, and every terminal gets

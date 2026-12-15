@@ -154,3 +154,15 @@ index 028c48f206b6e8dbc7d4666a2ad193142221ff45..0382d52a0a3a315a9a0de21a45d3a736
                      keystroke: Keystroke::parse("down").expect("valid keystroke"),
                      is_held: false,
                      prefer_character_input: false,
+diff --git a/src/window/native_view.rs b/src/window/native_view.rs
+index f6352bb85ea4ac98cfe49a7c5c6dee0c8fa63794..649386038a991bc19a5ea45471177c439f4a65a2 100644
+--- a/src/window/native_view.rs
++++ b/src/window/native_view.rs
+@@ -483,6 +483,7 @@ mod tests {
+             keystroke: Keystroke::parse(keystroke).unwrap(),
+             is_held: false,
+             prefer_character_input: false,
++            key_identity: None,
+         };
+         let actions = |cx: &mut TestAppContext| {
+             window

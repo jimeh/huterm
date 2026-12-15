@@ -159,7 +159,7 @@ test("SPDX augmentation unions architecture metadata and records pinned native p
   for (const name of ["gpui", "gpui_platform_macos"]) {
     const retained = packages.find(pkg => pkg.name === name)!;
     expect(described).toContain(retained.SPDXID as string);
-    expect(described).not.toContain(`SPDXRef-Package-${name}`);
+    expect(described).not.toContain(`SPDXRef-Package-${name.replaceAll("_", "-")}`);
   }
   expect(() => validateRuntimeSpdx(result, "0.4.0")).not.toThrow();
   expect(() => validateRuntimeSpdx({ ...result, packages: packages.filter(pkg => pkg.name !== "huterm-cli") }, "0.4.0")).toThrow("huterm-cli@0.4.0");
@@ -168,7 +168,7 @@ test("SPDX augmentation unions architecture metadata and records pinned native p
   expect(packages.find(pkg => pkg.name === "gpui")?.sourceInfo).toContain("Locally patched runtime crate");
   // The Linux backend is vendored but absent from the macOS binaries.
   expect(packages.some(pkg => pkg.name === "gpui_platform_linux")).toBe(false);
-  expect(described).not.toContain("SPDXRef-Package-gpui_platform_linux");
+  expect(described).not.toContain("SPDXRef-Package-gpui-platform-linux");
   expect(packages.find(pkg => pkg.name === "ghostty")?.versionInfo).toBe("83fb95624b0439ee660c2679b43b38c8b63769cd");
   for (const name of ["Sparkle", "ghostty", "uucode", "highway", "wuffs"]) {
     expect(packages.some(pkg => pkg.name === name)).toBe(true);

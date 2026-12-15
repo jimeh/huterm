@@ -170,7 +170,7 @@ borderless traffic-light guard, explicit application lifetime, a live X11 window
 handle, a patched Taffy grid, explicit float literals, sprite sorting by atlas
 texture rather than tile (zed#65814), a nil-screen guard in the macOS
 maximized check, and bounds notifications when an X11 window manager changes
-`_NET_WM_STATE` fullscreen without a geometry event.
+`_NET_WM_STATE` fullscreen without a geometry event (zed#65671).
 
 ## GPUI icon-font exception
 
@@ -252,19 +252,19 @@ Huterm settles the pending-open interleavings that issue #516 lists and
 opens windows asynchronously; the window lifecycle tests and both platforms'
 desktop smokes cover the call sites.
 
-## GPUI frame source in virtual machines
+## GPUI frame source
 
-GPUI 0.3.0 paces each macOS 14+ window with its view's `CADisplayLink`. Its
-predecessor, the `CAMetalDisplayLink` that earlier GPUI releases used, stopped
-issuing updates after a short burst on Apple-virtualized macOS, such as
-GitHub's macOS runners, while a `CVDisplayLink` on the same display kept
-ticking, so smokes waiting on drawn frames timed out. The `vm-display-link`
-patch reads `kern.hv_vmm_present` through `sysctlbyname` once per process and
-keeps the `CVDisplayLink` source when it reports 1; a failed or absent sysctl
-counts as real hardware, which keeps upstream's view link. Setting
-`GPUI_FRAME_SOURCE_DEBUG` prints the chosen source and the sysctl value to
-stderr once. Drop the patch when CI's macOS smokes pass on GitHub's runners
-with upstream's view link.
+GPUI 0.3.0 paces each macOS 14+ window with its view's `CADisplayLink`. The
+`cv-display-link` patch makes `uses_view_frame_source` return false, so every
+window joins the shared `CVDisplayLink` registry GPUI keeps for earlier
+systems. On real hardware a view link that GPUI recreated as a quake window
+became visible sometimes stayed unpaused with a frame pending and never fired,
+so the quake smoke's echo after a canceled Quit timed out; `main` and a forced
+`CVDisplayLink` passed. In virtual machines, GPUI's earlier
+`CAMetalDisplayLink` source also stopped after a short burst while
+`CVDisplayLink` kept ticking, which the former `vm-display-link` patch handled.
+Drop the patch when `smoke:macos-quake` on real hardware and CI's macOS smokes
+pass with upstream's view link.
 
 ## GPUI keybinding loading without an App
 
