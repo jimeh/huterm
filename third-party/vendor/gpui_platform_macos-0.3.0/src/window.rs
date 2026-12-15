@@ -3880,8 +3880,9 @@ extern "C" fn step(view: *mut c_void) {
     let window_state = unsafe { get_window_state(&*view) };
     let mut lock = window_state.lock();
     // A tick the link queued before the window left it can still arrive, for
-    // example after occlusion. A frame request since then queued a resume,
-    // so skipping the tick drops no demand.
+    // example after occlusion. Skipping it drops no demand: GPUI's dirty state
+    // survives, and the window rejoins through a queued resume after an idle
+    // pause, or through the occlusion, screen, or transaction-draw restart.
     if !lock.display_link_demand.subscribed() {
         return;
     }

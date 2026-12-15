@@ -1,5 +1,5 @@
 diff --git a/src/window.rs b/src/window.rs
-index 94dae86af9141aea37414979880afe220e5ee890..8e0559156086f388996759a74d95efb26e040260 100644
+index 1fa9e08e24fdfc4b3314af1e9a4ed4748b1d547b..f08be71b2541040d2f19722405a04ea6f25d6849 100644
 --- a/src/window.rs
 +++ b/src/window.rs
 @@ -1564,11 +1564,10 @@ impl MacWindow {

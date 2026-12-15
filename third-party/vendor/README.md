@@ -272,8 +272,10 @@ takes every tick. The patch adds `DisplayLinkDemand`: a window leaves the
 registry after `IDLE_TICKS_BEFORE_LEAVING` (30) ticks without a present or a
 frame request. The next `schedule_frame` or frame-waker call queues a
 main-queue task that rejoins the link and draws at once, because GPUI's frame
-waker must not take the window lock, and `step` ignores ticks the link queued
-before the window left it. The tracker lives in `display_link_demand.rs`, which
+waker must not take the window lock. `step` ignores ticks the link queued
+before the window left it; GPUI's dirty state survives, and the window rejoins
+through that resume or through the occlusion, screen, or transaction-draw
+restart. The tracker lives in `display_link_demand.rs`, which
 `huterm-gpui`'s `gpui_display_link_demand` test compiles directly. The grace
 period keeps keystroke latency at `main`'s level; leaving
 after one idle tick cost about a frame.

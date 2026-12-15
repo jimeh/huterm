@@ -7,10 +7,11 @@ use std::cell::Cell;
 
 /// Consecutive idle ticks after which a window leaves its display's link.
 ///
-/// Rejoining the link waits for a main-queue turn and then the link's next
-/// callback, which put keystroke and scroll frames about a frame behind
-/// typing and scrolling. Staying subscribed through short pauses keeps that
-/// latency off ordinary input. 30 ticks is 250 ms at 120 Hz.
+/// Leaving after a single idle tick put keystroke frames about a frame behind
+/// `CAMetalDisplayLink` pacing, even though a resume draws at once: typing
+/// kept leaving and rejoining the link. Staying subscribed through short
+/// pauses keeps ordinary input on the running link. 30 ticks is 250 ms at
+/// 120 Hz.
 pub const IDLE_TICKS_BEFORE_LEAVING: u8 = 30;
 
 /// Frame demand for a window paced by the shared `CVDisplayLink` registry.

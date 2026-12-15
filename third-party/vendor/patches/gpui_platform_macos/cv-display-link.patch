@@ -30,10 +30,10 @@ index d1ccbf7ce6cae8cb730b83bc26d2a559a4b20aab..ce74fc10f8a08a861a6365363844bcc7
  struct Registry {
 diff --git a/src/display_link_demand.rs b/src/display_link_demand.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..399d7069d5a27ff3b61506af13ad9487dda2db45
+index 0000000000000000000000000000000000000000..1f868b6a1bd9ccbdb9d48e5c3bcdb9960610c4b0
 --- /dev/null
 +++ b/src/display_link_demand.rs
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,107 @@
 +//! Frame demand for windows paced by the shared `CVDisplayLink` registry.
 +//!
 +//! Kept free of platform dependencies so Huterm's `gpui_display_link_demand`
@@ -43,10 +43,11 @@ index 0000000000000000000000000000000000000000..399d7069d5a27ff3b61506af13ad9487
 +
 +/// Consecutive idle ticks after which a window leaves its display's link.
 +///
-+/// Rejoining the link waits for a main-queue turn and then the link's next
-+/// callback, which put keystroke and scroll frames about a frame behind
-+/// typing and scrolling. Staying subscribed through short pauses keeps that
-+/// latency off ordinary input. 30 ticks is 250 ms at 120 Hz.
++/// Leaving after a single idle tick put keystroke frames about a frame behind
++/// `CAMetalDisplayLink` pacing, even though a resume draws at once: typing
++/// kept leaving and rejoining the link. Staying subscribed through short
++/// pauses keeps ordinary input on the running link. 30 ticks is 250 ms at
++/// 120 Hz.
 +pub const IDLE_TICKS_BEFORE_LEAVING: u8 = 30;
 +
 +/// Frame demand for a window paced by the shared `CVDisplayLink` registry.
@@ -141,7 +142,7 @@ index 0000000000000000000000000000000000000000..399d7069d5a27ff3b61506af13ad9487
 +    }
 +}
 diff --git a/src/window.rs b/src/window.rs
-index 80de0d2b9c170f0659d5c201bc4c602879f16d49..94dae86af9141aea37414979880afe220e5ee890 100644
+index 80de0d2b9c170f0659d5c201bc4c602879f16d49..1fa9e08e24fdfc4b3314af1e9a4ed4748b1d547b 100644
 --- a/src/window.rs
 +++ b/src/window.rs
 @@ -1,5 +1,5 @@
@@ -377,20 +378,21 @@ index 80de0d2b9c170f0659d5c201bc4c602879f16d49..94dae86af9141aea37414979880afe22
          let view_link = Rc::downgrade(self.2.as_ref()?);
          Some(Rc::new(move || {
              if let Some(view_link) = view_link.upgrade() {
-@@ -3775,6 +3877,12 @@ extern "C" fn step(view: *mut c_void) {
+@@ -3775,6 +3877,13 @@ extern "C" fn step(view: *mut c_void) {
      let view = view as *mut AnyObject;
      let window_state = unsafe { get_window_state(&*view) };
      let mut lock = window_state.lock();
 +    // A tick the link queued before the window left it can still arrive, for
-+    // example after occlusion. A frame request since then queued a resume,
-+    // so skipping the tick drops no demand.
++    // example after occlusion. Skipping it drops no demand: GPUI's dirty state
++    // survives, and the window rejoins through a queued resume after an idle
++    // pause, or through the occlusion, screen, or transaction-draw restart.
 +    if !lock.display_link_demand.subscribed() {
 +        return;
 +    }
  
      if let Some(mut callback) = lock.request_frame_callback.take() {
          let signal = match &lock.frame_source {
-@@ -3785,13 +3893,22 @@ extern "C" fn step(view: *mut c_void) {
+@@ -3785,13 +3894,22 @@ extern "C" fn step(view: *mut c_void) {
              (None, FrameRequestSource::NativeCallback),
              |(at, source)| (Some(at), source),
          );
