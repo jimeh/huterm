@@ -5,14 +5,16 @@
 [sources.json](sources.json) pins each published crate archive by URL and SHA-256,
 records its upstream VCS metadata, and lists its patches in application order.
 Each patch has a stable name, a description, and an upstream link when available.
-Keep each coherent fix together. GPUI's core crate has hidden-window creation,
-file-drop pointer-modality, test-window accessibility, keystroke held-flag,
-App-free keybinding loader, and accessibility window-bounds patches, its Linux
-crate has X11 file-drop, fullscreen-state, key-repeat, accessibility
-window-bounds, and bounded notification-wait patches, its macOS crate has
-offscreen-screen, per-window
-frame-constraint, virtual-machine display-link, and accessibility view adapter
-patches, and its Apple and wgpu text-system crates have the icon-font exception
+Keep each coherent fix together. GPUI's core crate (`gpui`) has hidden-window
+creation, file-drop pointer-modality, test-window accessibility, keystroke
+held-flag, App-free keybinding loader, native key identity, accessibility
+window-bounds, and synchronous window-opening patches. Its Linux platform crate
+(`gpui_platform_linux`) has X11 file-drop, key-repeat, native key identity,
+accessibility window-bounds, and bounded notification-wait patches. Its macOS
+platform crate (`gpui_platform_macos`) has offscreen-screen, per-window
+frame-constraint, native key identity, virtual-machine display-link, and
+accessibility view adapter patches. Its Apple and wgpu text-system crates
+(`gpui_platform_apple` and `gpui_renderer_wgpu`) have the icon-font exception
 patch. AccessKit's macOS adapter has the terminal text patches described
 below.
 
@@ -21,7 +23,7 @@ Normal Cargo builds use the fully patched vendored source through
 
 ```sh
 mise run vendor:check
-mise run vendor:check -- gpui-pre-linux
+mise run vendor:check -- gpui_platform_linux
 ```
 
 The checker verifies archive hashes, extracts into temporary storage, applies
@@ -48,7 +50,7 @@ the user to operate the patch tools or approve bookkeeping steps.
 
    ```sh
    mise run vendor:status
-   mise run vendor:start -- gpui-pre-linux x11-file-drop
+   mise run vendor:start -- gpui_platform_linux x11-file-drop
    ```
 
 2. Edit the real vendored directory and run the affected builds and tests normally.
@@ -59,7 +61,7 @@ the user to operate the patch tools or approve bookkeeping steps.
 3. Once the fix passes its behavioral checks, fold those edits into its patch:
 
    ```sh
-   mise run vendor:finish -- gpui-pre-linux
+   mise run vendor:finish -- gpui_platform_linux
    ```
 
 4. Inspect the resulting patch diffs and run `mise run vendor:check`, followed by
@@ -112,7 +114,7 @@ If source edits predate a session, inspect their diff and establish that they
 belong to the authorized fix. Then explicitly adopt them:
 
 ```sh
-mise run vendor:start -- gpui-pre-linux x11-file-drop --adopt-edits
+mise run vendor:start -- gpui_platform_linux x11-file-drop --adopt-edits
 ```
 
 The recipe still defines the baseline. Adoption assigns the existing source delta
@@ -132,9 +134,6 @@ For an upgrade:
 
 1. Obtain the new published archive and record its checksum and VCS metadata.
    Use the release archive, not a Git checkout. Packaging can change files.
-   `gpui-pre` archives have no Cargo VCS file; mark their manifest entries with
-   `"snapshot": "gpui-pre"` so the checker reads the Zed crate and revision from
-   `package.metadata.gpui-pre` instead.
 2. Extract it into the new versioned vendor directory and update the manifest and
    Cargo override. Preserve the old recipe in a temporary directory while working.
    Start the new manifest entry with an empty patch list and verify the baseline.
@@ -150,39 +149,39 @@ For an upgrade:
 When upstream includes every required fix, remove the override, vendored source,
 patches, and manifest entry, then validate the registry dependency instead.
 
-## GPUI snapshot crates
+## GPUI crates
 
-Zed has not published GPUI to crates.io since 0.2.2. Huterm uses `gpui-pre`
-0.3.11, which republishes Zed's workspace crates from revision
-`f816e1f9263e3a8ef63c4baaa02e1441ce1c6038` as separate Apache-2.0 registry
-crates. Only the five patched crates are vendored: `gpui-pre` (Zed's
-`crates/gpui`), `gpui-pre-linux` (`crates/gpui_linux`), `gpui-pre-macos`
-(`crates/gpui_macos`), `gpui-pre-apple` (`crates/gpui_apple`), and
-`gpui-pre-wgpu` (`crates/gpui_wgpu`). The other snapshot crates resolve from
-the registry.
-The archives omit Cargo's VCS file and record their Zed crate and revision in
-`package.metadata.gpui-pre`, which `vendor:check` compares with the manifest.
-The registry archive is the reproducible source of truth. All published files
-are retained; Cargo's `.cargo-ok` extraction marker is omitted. Keep upstream
-formatting in these directories.
+Zed publishes GPUI to crates.io from its standalone `zed-industries/gpui`
+repository. Huterm uses `gpui` 0.3.0, from revision
+`531fd5df2f7fb9c6f8406f885c5254dfa5755ba9`, whose crates pin each other
+exactly. Only the five patched crates are vendored: `gpui`,
+`gpui_platform_linux`, `gpui_platform_macos`, `gpui_platform_apple`, and
+`gpui_renderer_wgpu`. The other GPUI crates, such as `gpui_platform`, resolve
+from the registry. Each archive's `.cargo_vcs_info.json` records the revision
+and crate path that `vendor:check` compares with the manifest. The registry
+archive is the reproducible source of truth. All published files are retained;
+Cargo's `.cargo-ok` extraction marker is omitted. Keep upstream formatting in
+these directories.
 
 Upstream supplies fixes that earlier Huterm patches carried: the buffered X11
 event drain (zed#62081), app-owned macOS title-bar drags (zed#41839,
 zed#60620), sharp zero-blur shadows in the wgpu renderer (zed#57685), the
 borderless traffic-light guard, explicit application lifetime, a live X11 window
 handle, a patched Taffy grid, explicit float literals, sprite sorting by atlas
-texture rather than tile (zed#65814), and a nil-screen guard in the macOS
-maximized check.
+texture rather than tile (zed#65814), a nil-screen guard in the macOS
+maximized check, and bounds notifications when an X11 window manager changes
+`_NET_WM_STATE` fullscreen without a geometry event.
 
 ## GPUI icon-font exception
 
-GPUI's macOS (`gpui-pre-apple`) and Linux (`gpui-pre-wgpu`) text systems skip
+GPUI's macOS (`gpui_platform_apple`) and Linux (`gpui_renderer_wgpu`) text
+systems skip
 any face without an `m` glyph when loading a family, except Segoe Fluent Icons,
 and their fallback chains load through the same check. Huterm's bundled Symbols
 Nerd Font has no `m`, so each crate's `nerd-font-symbols` patch adds it to that
 exception: by full name on macOS and by PostScript name, `SymbolsNF`, on
 Linux. Huterm never measures that face by `m`. Remove both patches, the vendored
-crates, and their overrides when a reviewed snapshot loads such a face as a
+crates, and their overrides when a reviewed release loads such a face as a
 primary font; the native `renderer::symbols` test and `smoke:renderer` check it
 on both platforms.
 
@@ -198,7 +197,7 @@ terminal mouse handlers before a valid Entered event. Invalid or truncated
 native lists are refused as a whole. App-specific path quoting, paste admission,
 and status feedback remain in Huterm.
 
-Remove the patch once a reviewed GPUI snapshot supplies equivalent native
+Remove the patch once a reviewed GPUI release supplies equivalent native
 sequencing, whole-payload validation, and stale-reply isolation. Rerun both
 platforms' desktop integration smokes when removing it.
 
@@ -214,7 +213,7 @@ positioning the pointer and before each native drop, so it fails without it.
 GPUI still calls `map_window()` even for `WindowOptions { show: false }`.
 The `hidden-window-creation` patch gates that call on `show` and propagates
 mapping errors. Quake addresses the exact window through GPUI's X11 handle.
-GPUI 0.3.11 destroys the X11 window only when its platform window drops, so the
+GPUI 0.3.0 destroys the X11 window only when its platform window drops, so the
 handle cannot outlive it and the former `x11-window-handle` patch is gone. The
 native quake smoke checks an untouched hidden GPUI window before any hide
 operation, then summons a real profile through the OS shortcut and reads its
@@ -223,9 +222,6 @@ stops the event loop; GPUI's `QuitMode` now decides instead, and Huterm selects
 `QuitMode::Explicit` so its close/quit coordinator owns zero-window lifetime.
 The native smoke proves that active global registrations retain a zero-window
 process, and that final-window close without registrations still exits it.
-
-The `fullscreen-state-notification` patch notifies bounds observers when an X11
-window manager changes `_NET_WM_STATE` fullscreen without a geometry event.
 
 GPUI's macOS display link and maximized check tolerate a nil `NSWindow.screen`
 while an animated window is fully offscreen. The `macos-offscreen-screen` patch
@@ -243,22 +239,36 @@ conversion and retained-window cleanup. AppKit clamps intermediate top-edge
 animation frames even with a zero borderless style mask. The native smoke checks
 actual slide intermediates and restored constraints on regular conversion.
 
+## GPUI synchronous window opening
+
+GPUI 0.3.0's `App::open_window` returns a task that opens the window on a
+later turn of the foreground executor, and fails if the app starts quitting
+first. Its synchronous body, `App::open_window_sync`, is crate-private. The
+`open-window-sync` patch makes it public with no other change, so every
+Huterm window, including restored, Quake, Settings, and drag-preview windows,
+still exists with its handle before the opening update returns. Huterm checks
+quitting itself before opening a terminal window. Remove the patch once
+Huterm settles the pending-open interleavings that issue #516 lists and
+opens windows asynchronously; the window lifecycle tests and both platforms'
+desktop smokes cover the call sites.
+
 ## GPUI frame source in virtual machines
 
-GPUI 0.3.11 paces each macOS 14+ window with a `CAMetalDisplayLink`. On
-Apple-virtualized macOS, such as GitHub's macOS runners, that link stops
-issuing updates after a short burst while a `CVDisplayLink` on the same
-display keeps ticking, so smokes waiting on drawn frames time out. The
-`vm-display-link` patch reads `kern.hv_vmm_present` through `sysctlbyname`
-once per process and keeps the `CVDisplayLink` source when it reports 1; a
-failed or absent sysctl counts as real hardware, which keeps upstream's Metal
-link. Setting `GPUI_FRAME_SOURCE_DEBUG` prints the chosen source and the
-sysctl value to stderr once. Drop the patch when a reviewed snapshot delivers
-Metal-link frames on GitHub's macOS runners; CI's macOS smokes fail without it.
+GPUI 0.3.0 paces each macOS 14+ window with its view's `CADisplayLink`. Its
+predecessor, the `CAMetalDisplayLink` that earlier GPUI releases used, stopped
+issuing updates after a short burst on Apple-virtualized macOS, such as
+GitHub's macOS runners, while a `CVDisplayLink` on the same display kept
+ticking, so smokes waiting on drawn frames timed out. The `vm-display-link`
+patch reads `kern.hv_vmm_present` through `sysctlbyname` once per process and
+keeps the `CVDisplayLink` source when it reports 1; a failed or absent sysctl
+counts as real hardware, which keeps upstream's view link. Setting
+`GPUI_FRAME_SOURCE_DEBUG` prints the chosen source and the sysctl value to
+stderr once. Drop the patch when CI's macOS smokes pass on GitHub's runners
+with upstream's view link.
 
 ## GPUI keybinding loading without an App
 
-GPUI 0.3.11 resolves `secondary-` from the application's host OS, so
+GPUI 0.3.0 resolves `secondary-` from the application's host OS, so
 `KeyBinding::load` takes an `App`, and `KeyBinding::new` accepts only static
 keystrokes. Huterm compiles keymaps without an `App`: the configuration
 validator checks a candidate file off the main thread, and unit tests build
@@ -304,7 +314,7 @@ was forwarded leaves its key marked down until the key's next release, so
 one fresh press of it reads as held.
 
 Both patches are candidates to upstream to Zed's GPUI, which is the owner's
-call. Drop each once a reviewed `gpui-pre` snapshot reports the flag to
+call. Drop each once a reviewed GPUI release reports the flag to
 interceptors, and marks X11 repeats, equivalently; the key recorder tests in
 `huterm-ui` and the Settings recorder tests fail without the first.
 
@@ -343,7 +353,7 @@ None of this runs on the test platform, whose window has no adapter. The
 Linux GNOME VM's AT-SPI probe is the check: the terminal's screen extents
 must be its window extents plus the window's screen origin, and the frame
 must report extents, after moving and after resizing from the top-left
-corner. Drop the core patch when a GPUI snapshot calls the hook itself, and
+corner. Drop the core patch when a GPUI release calls the hook itself, and
 the Linux patch when upstream reports equivalent bounds.
 
 ## macOS exclusive global shortcuts
@@ -383,22 +393,23 @@ release offers an equivalent option.
 
 ## Native keyboard identity
 
-The `native-key-identity` patches in `gpui-pre`, `gpui-pre-macos`, and
-`gpui-pre-linux` retain layout characters, held Shift, and the physical US key
-for Huterm's Kitty encoder. Core GPUI carries an optional plain `KeyIdentity`
-on `KeyDownEvent` and interceptor `KeystrokeEvent`, leaving `Keystroke` equality
+The `native-key-identity` patches in `gpui`, `gpui_platform_macos`, and
+`gpui_platform_linux` retain layout characters, held Shift, and the physical
+US key for Huterm's Kitty encoder. Core GPUI carries an optional plain
+`KeyIdentity` on `KeyDownEvent` and interceptor `KeystrokeEvent`, leaving
+`Keystroke` equality
 unchanged. Synthetic, IME-only, and replay events can omit it. macOS reads the
 native keyCode and Unicode layout; Linux reads active XKB layout levels and
 evdev physical codes before shortcut normalization. Pure helper tests compile
 both platforms' physical maps on either host; native input smokes exercise the
-real event paths. Drop each patch when a reviewed GPUI snapshot exposes and
+real event paths. Drop each patch when a reviewed GPUI release exposes and
 populates equivalent identity without changing binding equality. Rerun both
 platforms' input smokes when removing them.
 
 ## AccessKit macOS terminal text
 
 `accesskit_macos-0.26.3` is the published MIT OR Apache-2.0 crate from
-AccessKit's `platforms/macos` directory, the version GPUI 0.3.11 resolves. The
+AccessKit's `platforms/macos` directory, the version GPUI 0.3.0 resolves. The
 archive SHA-256 is
 `ce02dc63b43f0c9296af9ac946312a2dc8814427d7a64d2d600971dac55b6076`; its
 upstream revision is `c88605b96d04431f9c3c792464a0f2f253480e94`. All other
@@ -430,5 +441,5 @@ Three patches complete what assistive technology needs from it:
 The crate's behavior needs AppKit, so `smoke:macos-accessibility` is its check
 (see [the smokes guide](../../docs/agents/desktop-smokes.md#accessibility-smoke)).
 Propose the patches upstream once confirmed, and drop each when a reviewed
-release, or a GPUI snapshot that moves to a newer AccessKit, supplies the
-behavior; a GPUI snapshot that bumps AccessKit needs this vendoring revisited.
+release, or a GPUI release that moves to a newer AccessKit, supplies the
+behavior; a GPUI release that bumps AccessKit needs this vendoring revisited.

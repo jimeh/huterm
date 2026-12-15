@@ -1,0 +1,106 @@
+diff --git a/src/display_link.rs b/src/display_link.rs
+index d1ccbf7ce6cae8cb730b83bc26d2a559a4b20aab..617484fc2e959970b85c1ce4f9b556a74168679f 100644
+--- a/src/display_link.rs
++++ b/src/display_link.rs
+@@ -1,8 +1,9 @@
+ //! Frame pacing for macOS windows.
+ //!
+ //! On macOS 14 and later a window is paced by its view's `CADisplayLink`
+-//! ([`gpui_platform_apple::display_link::DisplayLink`]). Earlier systems use the shared
+-//! `CVDisplayLink` registry described below ([`WindowFrameSource`]).
++//! ([`gpui_platform_apple::display_link::DisplayLink`]). Earlier systems and
++//! virtual machines use the shared `CVDisplayLink` registry described below
++//! ([`WindowFrameSource`]).
+ //!
+ //! CVDisplayLink has no safe teardown: `CVDisplayLinkStop` merely flags the
+ //! link's io thread to exit "soon" and returns immediately, and there is no
+diff --git a/src/window.rs b/src/window.rs
+index 80de0d2b9c170f0659d5c201bc4c602879f16d49..785234eb4e1262e1d7b6348ceb2912d408cdbb32 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -663,15 +663,68 @@ unsafe fn apply_simple_fullscreen_plan(
+     }
+ }
+ 
+-/// What paces a window's frames. The choice depends only on the OS version,
+-/// so it is made once per window.
++/// What paces a window's frames. The choice depends only on the OS version
++/// and whether it runs in a virtual machine, so it is made once per window.
+ enum FrameSource {
+     /// macOS 14+: the view's `CADisplayLink`.
+     View(Rc<DisplayLinkFrames>),
+-    /// Earlier systems: the shared `CVDisplayLink` registry, joined on first start.
++    /// Earlier systems and virtual machines: the shared `CVDisplayLink`
++    /// registry, joined on first start.
+     DisplayLink(Option<WindowFrameSource>),
+ }
+ 
++/// Whether windows are paced by their view's `CADisplayLink`. On
++/// Apple-virtualized displays (`kern.hv_vmm_present` is 1) the Core Animation
++/// display links stop issuing updates after a short burst while
++/// `CVDisplayLink` keeps ticking, so virtual machines keep `CVDisplayLink`.
++/// Set `GPUI_FRAME_SOURCE_DEBUG` to print the choice once.
++fn uses_view_frame_source() -> bool {
++    static USES_VIEW: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *USES_VIEW.get_or_init(|| {
++        let hv_vmm_present = hv_vmm_present();
++        let view = is_macos_version_at_least(NSOperatingSystemVersion {
++            majorVersion: 14,
++            minorVersion: 0,
++            patchVersion: 0,
++        }) && hv_vmm_present != Some(1);
++        if std::env::var_os("GPUI_FRAME_SOURCE_DEBUG").is_some() {
++            eprintln!(
++                "gpui: frame source {}, kern.hv_vmm_present={}",
++                if view { "CADisplayLink" } else { "CVDisplayLink" },
++                hv_vmm_present.map_or_else(|| "unavailable".to_string(), |value| value.to_string())
++            );
++        }
++        view
++    })
++}
++
++/// The `kern.hv_vmm_present` sysctl: 1 in a virtual machine, 0 on hardware, or
++/// `None` when the kernel does not report it.
++fn hv_vmm_present() -> Option<i32> {
++    unsafe extern "C" {
++        fn sysctlbyname(
++            name: *const std::ffi::c_char,
++            oldp: *mut c_void,
++            oldlenp: *mut usize,
++            newp: *mut c_void,
++            newlen: usize,
++        ) -> std::ffi::c_int;
++    }
++    let mut value: i32 = 0;
++    let mut len = mem::size_of::<i32>();
++    // SAFETY: the name is NUL-terminated and `value` has room for `len` bytes.
++    let status = unsafe {
++        sysctlbyname(
++            c"kern.hv_vmm_present".as_ptr(),
++            (&raw mut value).cast(),
++            &mut len,
++            ptr::null_mut(),
++            0,
++        )
++    };
++    (status == 0 && len == mem::size_of::<i32>()).then_some(value)
++}
++
+ struct MacWindowState {
+     handle: AnyWindowHandle,
+     foreground_executor: ForegroundExecutor,
+@@ -1160,12 +1213,7 @@ impl MacWindow {
+             let native_view_ptr = NonNull::new_unchecked(native_view);
+             let mut view_link = None;
+             let state = Rc::new_cyclic(|weak_state| {
+-                let frames = is_macos_version_at_least(NSOperatingSystemVersion {
+-                    majorVersion: 14,
+-                    minorVersion: 0,
+-                    patchVersion: 0,
+-                })
+-                .then(|| {
++                let frames = uses_view_frame_source().then(|| {
+                     let weak_state = weak_state.clone();
+                     let native_view = native_view_ptr.cast::<NSView>();
+                     Rc::new(DisplayLinkFrames::new(

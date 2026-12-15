@@ -116,9 +116,6 @@ pub(super) struct Geometry {
     rectangles: Vec<Rectangle>,
     strokes: Vec<ShapePath>,
     fills: Vec<ShapePath>,
-    /// `strokes` and `fills` tessellated at the cell origin. Tessellation
-    /// is too slow to repeat for every cell on every paint.
-    paths: Vec<gpui::Path<Pixels>>,
 }
 
 struct Rectangle {
@@ -137,7 +134,7 @@ impl ShapePath {
         &self,
         origin: Point<Pixels>,
         filled: bool,
-    ) -> anyhow::Result<gpui::Path<Pixels>> {
+    ) -> anyhow::Result<gpui::Path> {
         let mut builder = if filled {
             PathBuilder::fill()
         } else {
@@ -259,22 +256,17 @@ impl Geometry {
             }
             _ => {}
         }
-        let mut geometry = canvas.geometry;
-        geometry.paths = geometry
-            .strokes
-            .iter()
-            .map(|shape| (shape, false))
-            .chain(geometry.fills.iter().map(|shape| (shape, true)))
-            .filter_map(|(shape, filled)| {
-                shape.build(Point::default(), filled).ok()
-            })
-            .collect();
-        geometry
+        canvas.geometry
     }
 
     /// Rectangle and path primitives emitted by every paint of this glyph.
     pub(super) fn primitive_counts(&self) -> (usize, usize) {
-        (self.rectangles.len(), self.paths.len())
+        (self.rectangles.len(), self.strokes.len() + self.fills.len())
+    }
+
+    fn shapes(&self) -> impl Iterator<Item = (&ShapePath, bool)> {
+        let strokes = self.strokes.iter().map(|shape| (shape, false));
+        strokes.chain(self.fills.iter().map(|shape| (shape, true)))
     }
 
     pub(super) fn paint(
@@ -295,33 +287,25 @@ impl Geometry {
                 tint,
             ));
         }
-        if self.paths.is_empty() {
+        if self.strokes.is_empty() && self.fills.is_empty() {
             return;
         }
         // Diagonal strokes overshoot the cell, so only paths need the mask.
+        // GPUI's paths are opaque once built and are binned into device-pixel
+        // tiles on every paint, so each paint builds them at its origin.
         window.with_content_mask(
             Some(gpui::ContentMask {
                 bounds: Bounds::new(origin, self.size),
             }),
             |window| {
-                for path in &self.paths {
-                    window.paint_path(translated(path, origin), color);
+                for (shape, filled) in self.shapes() {
+                    if let Ok(path) = shape.build(origin, filled) {
+                        window.paint_path(path, color);
+                    }
                 }
             },
         );
     }
-}
-
-fn translated(
-    path: &gpui::Path<Pixels>,
-    origin: Point<Pixels>,
-) -> gpui::Path<Pixels> {
-    let mut path = path.clone();
-    path.bounds.origin += origin;
-    for vertex in &mut path.vertices {
-        vertex.xy_position += origin;
-    }
-    path
 }
 
 #[cfg(test)]

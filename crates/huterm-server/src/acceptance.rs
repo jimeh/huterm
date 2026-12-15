@@ -362,10 +362,9 @@ fn many_viewers_on_large_grids_keep_encoded_output_within_the_budget() {
     let mut most = 0;
     for round in 0..60 {
         // Heavy output: every row of every screen changes each round.
-        for terminal in 0..8 {
+        for terminal in world.terminals.iter_mut().take(8) {
             for row in 0..60 {
-                world.terminals[terminal]
-                    .set_row(row, &format!("{round}:{row:0>196}"));
+                terminal.set_row(row, &format!("{round}:{row:0>196}"));
             }
         }
         for _ in 0..5 {

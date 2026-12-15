@@ -1,0 +1,15 @@
+diff --git a/src/window.rs b/src/window.rs
+index 1e993e6493892a51fa90956743cc259efdbeb32e..2f2b6ae97453bcc69c5ffdee5581a36dd45425a0 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -2721,7 +2721,9 @@ impl Window {
+             platform_window.set_app_id(&app_id);
+         }
+ 
+-        platform_window.map_window().unwrap();
++        if show {
++            platform_window.map_window()?;
++        }
+ 
+         Ok(Window {
+             handle,

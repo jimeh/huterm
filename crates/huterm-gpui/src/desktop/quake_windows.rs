@@ -458,8 +458,7 @@ pub(super) fn replace_registrations(
         .quake
         .registrations
         .as_mut()
-        .map(|registrations| registrations.replace(bindings))
-        .unwrap_or_default()
+        .map_or_default(|registrations| registrations.replace(bindings))
 }
 
 pub(super) fn keep_alive(cx: &App) -> bool {
@@ -857,8 +856,7 @@ fn dispatch_hotkeys(cx: &mut App) {
         .quake
         .registrations
         .as_ref()
-        .map(hotkeys::Registrations::drain)
-        .unwrap_or_default();
+        .map_or_default(hotkeys::Registrations::drain);
     for command in commands {
         if let Err(error) = invoke(cx, &command, None) {
             report(cx, &error.to_string(), None);
@@ -1396,8 +1394,7 @@ pub(super) fn drain_smoke_observations(cx: &mut App) -> Vec<SmokeObservation> {
         .quake
         .smoke_journal
         .as_mut()
-        .map(|journal| journal.observations.drain(..).collect())
-        .unwrap_or_default()
+        .map_or_default(|journal| journal.observations.drain(..).collect())
 }
 
 pub(super) fn inspect(state: &Presentation) -> anyhow::Result<String> {

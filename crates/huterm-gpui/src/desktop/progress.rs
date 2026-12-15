@@ -149,11 +149,7 @@ pub(super) fn ring(
 
 /// A stroked arc centred in `bounds`, from `start` for `length` turns,
 /// clockwise from twelve o'clock.
-fn arc(
-    bounds: Bounds<Pixels>,
-    start: f32,
-    length: f32,
-) -> Option<gpui::Path<Pixels>> {
+fn arc(bounds: Bounds<Pixels>, start: f32, length: f32) -> Option<gpui::Path> {
     let center = bounds.center();
     let radius = (f32::from(bounds.size.width.min(bounds.size.height))
         - RING_STROKE)

@@ -539,43 +539,25 @@ impl TerminalRenderer {
             .snapshot
             .as_ref()
             .and_then(|snapshot| snapshot.default_background);
-        window.paint_layer(
-            Bounds::new(
-                origin,
-                size(
-                    self.metrics.cell_width
-                        * f32::from(
-                            self.snapshot
-                                .as_ref()
-                                .map_or(0, |snapshot| snapshot.size.columns),
-                        ),
-                    self.metrics.cell_height
-                        * f32::from(
-                            u16::try_from(self.sticky.len())
-                                .unwrap_or(u16::MAX),
-                        ),
-                ),
-            ),
-            |window| {
-                for (index, (_, row)) in self.sticky.iter().enumerate() {
-                    for background in &row.backgrounds {
-                        if background.is_default(default_background) {
-                            continue;
-                        }
-                        window.paint_quad(fill(
-                            cell_bounds(
-                                origin,
-                                background.start,
-                                index,
-                                background.columns,
-                                self.metrics,
-                            ),
-                            self.solid_color(background.color),
-                        ));
+        window.paint_layer(|window| {
+            for (index, (_, row)) in self.sticky.iter().enumerate() {
+                for background in &row.backgrounds {
+                    if background.is_default(default_background) {
+                        continue;
                     }
+                    window.paint_quad(fill(
+                        cell_bounds(
+                            origin,
+                            background.start,
+                            index,
+                            background.columns,
+                            self.metrics,
+                        ),
+                        self.solid_color(background.color),
+                    ));
                 }
-            },
-        );
+            }
+        });
         for (index, (_, row)) in self.sticky.iter().enumerate() {
             paint_row(
                 row,
@@ -609,18 +591,11 @@ impl TerminalRenderer {
             self.painted = Some((bounds.origin, Arc::clone(snapshot)));
         }
         let metrics = self.metrics;
-        let grid = Bounds::new(
-            bounds.origin,
-            size(
-                metrics.cell_width * f32::from(snapshot.size.columns),
-                metrics.cell_height * f32::from(snapshot.size.rows),
-            ),
-        );
         // Each unlayered primitive costs GPUI a bounds-tree insertion, while
         // a layer costs one for all of its primitives. Within a layer GPUI
         // draws quads, then paths, underlines, and sprites, so anything that
         // must cover glyphs, such as the cursor, is painted after the layers.
-        window.paint_layer(grid, |window| {
+        window.paint_layer(|window| {
             // Only an unfocused translucent pane tints its solid runs and
             // selection, so other paints do no per-run tint work.
             if self.translucent
@@ -640,7 +615,7 @@ impl TerminalRenderer {
             }
         });
 
-        window.paint_layer(grid, |window| {
+        window.paint_layer(|window| {
             // Specialize once per paint so opaque glyphs and decorations do
             // no opacity or tint work, including checks for unchanged colors.
             if self.foreground_opacity >= 1.0

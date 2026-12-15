@@ -184,10 +184,13 @@ fn bundled_default_matches_its_patched_family_through_gpui_metrics() {
     use crate::terminal_font::{BUNDLED_FAMILY, TerminalFont};
 
     #[cfg(target_os = "macos")]
-    let platform = std::sync::Arc::new(gpui_apple::AppleTextSystem::new());
+    let platform =
+        std::sync::Arc::new(gpui_platform_apple::AppleTextSystem::new());
     #[cfg(target_os = "linux")]
     let platform = std::sync::Arc::new(
-        gpui_wgpu::CosmicTextSystem::new_without_system_fonts(BUNDLED_FAMILY),
+        gpui_renderer_wgpu::CosmicTextSystem::new_without_system_fonts(
+            BUNDLED_FAMILY,
+        ),
     );
     let cx = gpui::TestAppContext::build_with_text_system(
         gpui::TestDispatcher::new(0),

@@ -196,8 +196,7 @@ impl WorkspaceView {
             {
                 self.all_tab_views()
                     .find(|view| view.id == tab)
-                    .map(|tab| tab.title(self.config.tabs, cx))
-                    .unwrap_or_default()
+                    .map_or_default(|tab| tab.title(self.config.tabs, cx))
             }
             Payload::Tab { .. } => return None,
             // A row's target, for the drop label: the row itself lifts in
@@ -295,14 +294,12 @@ impl WorkspaceView {
                 .workspace_rows(cx)
                 .into_iter()
                 .find(|row| row.workspace == workspace)
-                .map(|row| row.name)
-                .unwrap_or_default(),
+                .map_or_default(|row| row.name),
             Payload::Session(session) => self
                 .session_rows(cx)
                 .into_iter()
                 .find(|row| row.session == session)
-                .map(|row| row.name)
-                .unwrap_or_default(),
+                .map_or_default(|row| row.name),
             Payload::Tab { .. } | Payload::Pane { .. } => String::new(),
         }
     }

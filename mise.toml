@@ -18,7 +18,7 @@ markdownlint-cli2 = "0.24.1"
 pinact = "5.0.2"
 # The architecture task's dependency checks match with rg.
 ripgrep = "15.2.0"
-rust = { version = "1.99.1", components = ["clippy", "rustfmt"], profile = "minimal", targets = ["wasm32-unknown-unknown"] }
+rust = { version = "1.100.1", components = ["clippy", "rustfmt"], profile = "minimal", targets = ["wasm32-unknown-unknown"] }
 "pipx:spdx-tools" = "0.8.5"
 syft = "1.57.1"
 taplo = "0.10.0"
@@ -212,8 +212,8 @@ reject "$procinfo_dependencies" "huterm-procinfo must not depend on other Huterm
   '^huterm-'
 # huterm-ui stays generic: GPUI plus an allowlist of small general crates.
 ui_dependencies="$(cargo tree --locked -p huterm-ui --target all --depth 1 --prefix none --edges normal,build | tail -n +2)"
-reject "$ui_dependencies" "huterm-ui may depend only on gpui-pre and unicode-segmentation; extend this allowlist deliberately" \
-  -v '^(gpui-pre|unicode-segmentation) '
+reject "$ui_dependencies" "huterm-ui may depend only on gpui and unicode-segmentation; extend this allowlist deliberately" \
+  -v '^(gpui|unicode-segmentation) '
 # huterm-state owns persistence; core and protocol stay serialization-free.
 state_dependencies="$(cargo tree --locked -p huterm-state --target all --depth 1 --prefix none --edges normal,build | tail -n +2)"
 reject "$state_dependencies" "huterm-state may depend only on huterm-protocol, nix, serde, and serde_json; extend this allowlist deliberately" \
@@ -236,8 +236,8 @@ reject "$wire_dependencies" "huterm-wire may depend only on huterm-protocol" \
 # desktop. Its tests run against the real server, so only normal and build
 # edges count.
 client_dependencies="$(cargo tree --locked -p huterm-client --target all --all-features --prefix none --edges normal,build | tail -n +2)"
-reject "$client_dependencies" "huterm-client must not depend on huterm-core, huterm-ghostty, portable-pty, or gpui-pre" \
-  '^(huterm-core|huterm-ghostty|portable-pty|gpui-pre)( |-)'
+reject "$client_dependencies" "huterm-client must not depend on huterm-core, huterm-ghostty, portable-pty, or GPUI" \
+  '^(huterm-core|huterm-ghostty|portable-pty|gpui)( |-|_)'
 # huterm-socket holds the socket rules both the server and the client
 # share, so it stays as light as the client needs it.
 socket_dependencies="$(cargo tree --locked -p huterm-socket --target all --all-features --depth 1 --prefix none --edges normal,build | tail -n +2)"
@@ -245,13 +245,13 @@ reject "$socket_dependencies" "huterm-socket may depend only on nix; extend this
   -v '^nix '
 # huterm-server serves a runtime to clients and never links the desktop.
 server_dependencies="$(cargo tree --locked -p huterm-server --target all --all-features --prefix none --edges normal,build | tail -n +2)"
-reject "$server_dependencies" "huterm-server must not depend on gpui-pre" \
-  '^gpui-pre( |-)'
+reject "$server_dependencies" "huterm-server must not depend on GPUI" \
+  '^gpui( |-|_)'
 # The `huterm` command line runs without a display, so it never links the
 # desktop; its standalone download depends on that.
 cli_dependencies="$(cargo tree --locked -p huterm-cli --target all --all-features --prefix none --edges normal,build | tail -n +2)"
-reject "$cli_dependencies" "huterm-cli must not depend on gpui-pre, huterm-gpui, or huterm-ui" \
-  '^(gpui-pre|huterm-gpui|huterm-ui)( |-)'
+reject "$cli_dependencies" "huterm-cli must not depend on GPUI, huterm-gpui, or huterm-ui" \
+  '^(gpui|huterm-gpui|huterm-ui)( |-|_)'
 # huterm-ipc-sim is a standalone design simulation, not product code.
 sim_dependencies="$(cargo tree --locked -p huterm-ipc-sim --depth 1 --edges normal,build --prefix none | tail -n +2)"
 if [ -n "$sim_dependencies" ]; then

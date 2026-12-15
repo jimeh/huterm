@@ -373,8 +373,7 @@ fn with_record<T: Default>(
     cx.default_global::<Records>()
         .windows
         .get_mut(&window_id(window))
-        .map(update)
-        .unwrap_or_default()
+        .map_or_default(update)
 }
 
 #[cfg(all(test, feature = "test-support"))]

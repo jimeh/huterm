@@ -377,9 +377,10 @@ fn resource_candidates(executable: &Path, macos: bool) -> Vec<PathBuf> {
         }
         candidates.push(parent.join("share/huterm"));
     }
-    // Custom target directories can add several levels below the repository.
-    // Keep installed resource layouts ahead of development discovery.
-    for ancestor in bin.ancestors().take(6) {
+    // Cargo's test binaries sit in `<profile>/build/<package>/<hash>/out`,
+    // and custom target directories add levels below the repository. Keep
+    // installed resource layouts ahead of development discovery.
+    for ancestor in bin.ancestors().take(8) {
         candidates.push(ancestor.join("assets"));
     }
     candidates

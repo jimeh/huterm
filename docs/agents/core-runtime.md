@@ -686,8 +686,8 @@ Nothing in the desktop calls either until #45.
   workspace volume (`scripts/linux.ts` names the image and the volume):
   `docker run --rm --user root --entrypoint /bin/bash --mount
   type=volume,source=<workspace volume>,target=/workspace <image> -c 'cd
-  /workspace && "$(ls -t target/debug/deps/huterm_server-* | grep -v
-  "\.d$" | head -1)" --ignored --exact
+  /workspace && "$(ls -t target/debug/build/huterm-server/*/out/huterm_server-*
+  | grep -v "\.d$" | head -1)" --ignored --exact
   listener::tests::a_second_user_is_closed_before_the_preamble'`. Remove
   the volumes and image afterwards as the development guide says.
 - `runtime::execute` runs each job on a `blocking` worker. Never run `Mux`

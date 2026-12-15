@@ -1,0 +1,16 @@
+diff --git a/src/text_system.rs b/src/text_system.rs
+index 6df45cc683d89481f734672d183a0e5af274531a..4a6c0f69f1b3ded283c4026332f4c40465d73b4e 100644
+--- a/src/text_system.rs
++++ b/src/text_system.rs
+@@ -330,7 +330,10 @@ impl AppleTextSystemState {
+                 // the Storybook (on macOS).
+                 let is_segoe_fluent_icons = font.full_name() == "Segoe Fluent Icons";
+ 
+-                if !has_m_glyph && !is_segoe_fluent_icons {
++                // Huterm draws Nerd Font icons from this face and never measures it by 'm'.
++                let is_nerd_font_symbols = font.full_name() == "Symbols Nerd Font";
++
++                if !has_m_glyph && !is_segoe_fluent_icons && !is_nerd_font_symbols {
+                     // I spent far too long trying to track down why a font missing the 'm'
+                     // character wasn't loading. This log statement will hopefully save
+                     // someone else from suffering the same fate.

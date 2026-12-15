@@ -222,15 +222,12 @@ fn execute_ui(cx: &mut App, command: &str) -> anyhow::Result<String> {
         return Ok("confirmed".into());
     }
     let spec = lookup(name).context("catalog command")?;
-    let args = fields
-        .get(2)
-        .map(|profile| {
-            vec![CommandArgument::new(
-                "profile",
-                CommandValue::Text((*profile).into()),
-            )]
-        })
-        .unwrap_or_default();
+    let args = fields.get(2).map_or_default(|profile| {
+        vec![CommandArgument::new(
+            "profile",
+            CommandValue::Text((*profile).into()),
+        )]
+    });
     Ok(format!(
         "{:?}",
         Desktop::invoke(cx, &CommandInvocation::new(spec.id, args), handle)
@@ -379,7 +376,7 @@ fn read_state(cx: &mut App) -> String {
                 let terminal=terminal.read(cx);
                 let bounds = terminal.content_bounds(window);
                 writeln!(output, "w{index}.tab_presentation={:?}\nw{index}.tab_reveal={}\nw{index}.tab_height={}\nw{index}.terminal_top={}\nw{index}.safe_top={}", view.presentation(), view.reveal.progress, f32::from(view.tab_strip(window).bounds.size.height), f32::from(bounds.origin.y), f32::from(view.fullscreen_insets.top)).unwrap();
-                let text=terminal.snapshot.as_ref().map(|snapshot|snapshot.cells().map(|cell|cell.text.displayed()).collect::<String>()).unwrap_or_default();
+                let text=terminal.snapshot.as_ref().map_or_default(|snapshot|snapshot.cells().map(|cell|cell.text.displayed()).collect::<String>());
                 let displayed = terminal.displayed_grid_state();
                 writeln!(output,"w{index}.text={}\nw{index}.grid={},{}\nw{index}.displayed_grid={},{}\nw{index}.resize_requests={}\nw{index}.resize_indicators={}\nw{index}.terminal_visible={}\nw{index}.focused={}",text.replace('\n'," ").trim(),terminal.requested_grid.columns,terminal.requested_grid.rows,displayed.0,displayed.1,terminal.resize_requests,terminal.resize_indicators,terminal.visible,terminal.focus.is_focused(window)).unwrap();
             }
@@ -526,7 +523,7 @@ fn start_hidden_probe(
         None
     };
     let handle = cx
-        .open_window(
+        .open_window_sync(
             gpui::WindowOptions {
                 show: false,
                 focus: false,

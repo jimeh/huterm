@@ -275,7 +275,7 @@ pub(super) fn chip(record: &CommandRecord, now: SystemTime) -> Option<Chip> {
             })
         }
         CommandState::Finished { exit_code } => {
-            let took = record.duration.map(duration).unwrap_or_default();
+            let took = record.duration.map_or_default(duration);
             let (text, spoken) = match exit_code {
                 Some(0) => {
                     (format!("\u{2713} {took}"), format!("succeeded in {took}"))
@@ -422,8 +422,7 @@ pub(super) fn label(header: &Header, chip: Option<&Chip>) -> String {
     let line = header
         .rows
         .get(header.input)
-        .map(|row| row_text(row))
-        .unwrap_or_default();
+        .map_or_default(|row| row_text(row));
     match chip {
         Some(chip) => format!("Scroll to prompt: {line}, {}", chip.spoken),
         None => format!("Scroll to prompt: {line}"),

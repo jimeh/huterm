@@ -428,9 +428,7 @@ impl NumberField {
     }
 
     fn shown(&self) -> String {
-        self.value
-            .map(|value| self.format.text(value))
-            .unwrap_or_default()
+        self.value.map_or_default(|value| self.format.text(value))
     }
 
     fn show_value(&mut self, cx: &mut Context<'_, Self>) {

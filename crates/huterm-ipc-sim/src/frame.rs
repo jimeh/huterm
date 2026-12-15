@@ -482,11 +482,8 @@ impl FrameReceiver {
                 return Err(Violation::OverBudget);
             }
             if flags & u64::from(FINAL) != 0 {
-                let message = self
-                    .streams
-                    .remove(&stream)
-                    .map(|s| s.bytes)
-                    .unwrap_or_default();
+                let message =
+                    self.streams.remove(&stream).map_or_default(|s| s.bytes);
                 done.push(message);
             }
         }

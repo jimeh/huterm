@@ -518,14 +518,14 @@ export function validateRuntimeSpdx(value: unknown, version: string, ghosttyPatc
     ["uucode", "0.2.0"],
     ["highway", "66486a10623fa0d72fe91260f96c892e41aceb06"],
     ["wuffs", "7411f488fe2e2c205c3d3b3d28638b7356522930"],
-    ["gpui-pre", "0.3.11"],
+    ["gpui", "0.3.0"],
   ] as const) {
     if (!packages.some(pkg => pkg.name === name && pkg.versionInfo === expectedVersion)) {
       throw new Error(`SBOM lacks required runtime component ${name}@${expectedVersion}`);
     }
   }
   if (!packages.some(isCargoPackage)) throw new Error("SBOM lacks cargo-auditable Rust package evidence");
-  for (const patched of ["gpui-pre", "gpui-pre-macos"]) {
+  for (const patched of ["gpui", "gpui_platform_macos"]) {
     const pkg = packages.find(candidate => candidate.name === patched);
     if (typeof pkg?.sourceInfo !== "string" || !pkg.sourceInfo.startsWith("Locally patched runtime crate")) {
       throw new Error(`SBOM lacks patched-crate provenance for ${patched}`);

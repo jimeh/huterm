@@ -218,14 +218,12 @@ fn locations(executable: Option<&Path>, is_macos: bool) -> Vec<PathBuf> {
         }
         locations.push(root.join("share/licenses/huterm").join(FILE_NAME));
     }
-    // Examples and test binaries sit one level below the profile directory.
-    let profile = if matches!(
-        directory.file_name().and_then(OsStr::to_str),
-        Some("examples" | "deps")
-    ) {
-        directory.parent()
-    } else {
-        Some(directory)
+    // Examples sit one level below the profile directory, and test binaries
+    // four, in `build/<package>/<hash>/out`.
+    let profile = match directory.file_name().and_then(OsStr::to_str) {
+        Some("examples") => directory.parent(),
+        Some("out") => directory.ancestors().nth(4),
+        _ => Some(directory),
     };
     // Only Cargo's own `target` directory, directly above the profile or
     // above a `--target` triple directory, so a packaged executable never
@@ -400,7 +398,7 @@ mod tests {
             "/src/huterm/target/debug/huterm",
             "/src/huterm/target/release/huterm",
             "/src/huterm/target/debug/examples/palette_smoke",
-            "/src/huterm/target/debug/deps/huterm_gpui-0123456789abcdef",
+            "/src/huterm/target/debug/build/huterm-gpui/0123456789abcdef/out/huterm_gpui-0123456789abcdef",
             "/src/huterm/target/aarch64-apple-darwin/release/huterm",
         ] {
             let found = locations(Some(Path::new(executable)), false);
@@ -557,7 +555,7 @@ mod tests {
             "Ghostty",
             "Rust standard library",
             "Zig standard library",
-            "gpui-pre",
+            "gpui",
         ] {
             assert!(listed.contains(&name), "{name} missing from {listed:?}");
         }

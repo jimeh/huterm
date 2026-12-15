@@ -2994,8 +2994,7 @@ fn open_window_with_profile(
     // Quake window starts from its profile's keys.
     let own_transparency = placement
         .as_ref()
-        .map(|placement| placement.appearance)
-        .unwrap_or_default();
+        .map_or_default(|placement| placement.appearance);
     let transparency_values = own_transparency.over(
         profile
             .as_ref()
@@ -3021,7 +3020,7 @@ fn open_window_with_profile(
             )
         },
     );
-    let result = cx.open_window(
+    let result = cx.open_window_sync(
         WindowOptions {
             window_background: crate::transparency::resolve(
                 transparency_values,
@@ -5560,8 +5559,7 @@ fn tabs_after(order: &[TabId], tab: TabId) -> Vec<TabId> {
         .iter()
         .position(|id| *id == tab)
         .and_then(|index| order.get(index + 1..))
-        .map(<[TabId]>::to_vec)
-        .unwrap_or_default()
+        .map_or_default(<[TabId]>::to_vec)
 }
 
 /// Whether a window owes the emptied close of [`CloseTarget::Emptied`].
@@ -6247,8 +6245,7 @@ impl WorkspaceView {
         let grabs = self.draws_grab_layers(tab, rects.as_ref());
         *self.drawn_dividers.borrow_mut() = rects
             .as_ref()
-            .map(|rects| rects.dividers.clone())
-            .unwrap_or_default();
+            .map_or_default(|rects| rects.dividers.clone());
         *self.drawn_panes.borrow_mut() =
             rects.as_ref().map(|rects| (tab_id, rects.panes.clone()));
         let mut elements = Vec::new();
@@ -7173,8 +7170,7 @@ impl WorkspaceView {
                 .hierarchy
                 .state()
                 .tab(to)
-                .map(TabNames::from_info)
-                .unwrap_or_default();
+                .map_or_default(TabNames::from_info);
             self.push_tab_view(
                 TabView::new(to, committed, names, vec![moved]),
                 false,
@@ -7354,8 +7350,7 @@ impl ReconcileTarget for WindowReconcile<'_, '_> {
             .tabs
             .iter()
             .find(|view| view.id == tab)
-            .map(|view| view.title(self.view.config.tabs, self.cx))
-            .unwrap_or_default()
+            .map_or_default(|view| view.title(self.view.config.tabs, self.cx))
     }
 
     fn publish_title(&mut self, tab: TabId, title: &str) -> bool {
@@ -7401,13 +7396,12 @@ impl ReconcileTarget for WindowReconcile<'_, '_> {
             .tabs
             .iter()
             .find(|view| view.id == tab)
-            .map(|view| {
+            .map_or_default(|view| {
                 view.panes
                     .iter()
                     .map(|pane| (pane.pane, pane.committed))
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     fn drop_panes(&mut self, tab: TabId, panes: &[PaneId]) {
@@ -8995,15 +8989,12 @@ impl WorkspaceView {
             command.grid_size = view.read(cx).requested_grid;
         }
         let active = self.active_view(cx);
-        let inherited_directories = active
-            .as_ref()
-            .map(|view| {
-                inherited_directories(
-                    self.config.terminal.new_tab_directory,
-                    &view.read(cx).metadata,
-                )
-            })
-            .unwrap_or_default();
+        let inherited_directories = active.as_ref().map_or_default(|view| {
+            inherited_directories(
+                self.config.terminal.new_tab_directory,
+                &view.read(cx).metadata,
+            )
+        });
         // A workspace with no tab inherits the directory its last tab left
         // behind instead.
         let remembered = active.is_none()
@@ -9321,15 +9312,13 @@ impl WorkspaceView {
         )
         .map_err(|error| CommandError::Runtime(error.to_string()))?;
         command.grid_size = grid;
-        let inherited_directories = self
-            .active_view(cx)
-            .map(|view| {
+        let inherited_directories =
+            self.active_view(cx).map_or_default(|view| {
                 inherited_directories(
                     self.config.terminal.new_tab_directory,
                     &view.read(cx).metadata,
                 )
-            })
-            .unwrap_or_default();
+            });
         let runtime = Arc::clone(&cx.global::<Desktop>().runtime);
         let permissions = host_effect_permissions(&self.config.terminal);
         self.busy = true;
@@ -9505,8 +9494,7 @@ impl WorkspaceView {
             .hierarchy
             .state()
             .tab(tab_id)
-            .map(TabNames::from_info)
-            .unwrap_or_default();
+            .map_or_default(TabNames::from_info);
         Some(TabView::new(tab_id, committed, names, vec![pane]))
     }
 
@@ -11415,8 +11403,7 @@ fn close_dialog_input<'a>(
             title: titles
                 .iter()
                 .find(|entry| entry.tab == *id)
-                .map(|entry| entry.title.clone())
-                .unwrap_or_default(),
+                .map_or_default(|entry| entry.title.clone()),
         },
         CloseTarget::Pane { tab, .. } => match pane_title {
             Some(title) => CloseDialogTarget::Pane {
@@ -11426,8 +11413,7 @@ fn close_dialog_input<'a>(
                 title: titles
                     .iter()
                     .find(|entry| entry.tab == *tab)
-                    .map(|entry| entry.title.clone())
-                    .unwrap_or_default(),
+                    .map_or_default(|entry| entry.title.clone()),
             },
         },
         CloseTarget::Tabs(ids) => CloseDialogTarget::Tabs { count: ids.len() },
@@ -15245,8 +15231,7 @@ impl Render for WorkspaceView {
                             .filter(|_| {
                                 self.presentation() == Presentation::Hidden
                             })
-                            .map(|tab| self.tab_marks(tab, cx))
-                            .unwrap_or_default();
+                            .map_or_default(|tab| self.tab_marks(tab, cx));
                         #[cfg(test)]
                         self.drawn_title_marks.replace(Some(marks.clone()));
                         bar.child(
@@ -16204,8 +16189,7 @@ impl Render for WorkspaceView {
                 .tabs
                 .iter()
                 .find(|tab| tab.id == dragged)
-                .map(|tab| tab.title(self.config.tabs, cx))
-                .unwrap_or_default();
+                .map_or_default(|tab| tab.title(self.config.tabs, cx));
             root = root.child(
                 div()
                     .debug_selector(|| "tab-drag-preview".to_owned())

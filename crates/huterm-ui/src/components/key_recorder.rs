@@ -460,7 +460,7 @@ impl RenderOnce for KeyRecorderButton {
         };
         let content =
             content(shown.as_deref(), recording, &self.placeholder, color);
-        let value = shown.as_deref().map(kbd::text).unwrap_or_default();
+        let value = shown.as_deref().map_or_default(kbd::text);
         let mut button = div()
             .id(self.id.clone())
             .role(gpui::Role::Button)

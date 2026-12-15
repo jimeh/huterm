@@ -635,16 +635,18 @@ pub(crate) fn process_groups(child_pid: Option<u32>) -> ProcessGroups {
 }
 
 pub(crate) fn record_foreground_group(
-    _master: &dyn MasterPty,
-    _groups: &mut ProcessGroups,
+    master: &dyn MasterPty,
+    groups: &mut ProcessGroups,
 ) {
     #[cfg(unix)]
     {
         let own_group = nix::unistd::getpgrp().as_raw();
-        _groups.foreground = _master
+        groups.foreground = master
             .process_group_leader()
             .filter(|group| *group > 0 && *group != own_group);
     }
+    #[cfg(not(unix))]
+    let _ = (master, groups);
 }
 
 pub(crate) fn terminate_child(

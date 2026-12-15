@@ -98,9 +98,7 @@ fn planner_preserves_unset_empty_and_client_overrides() {
             ("nu", "XDG_DATA_DIRS"),
             ("elvish", "XDG_DATA_DIRS"),
         ] {
-            let env = original
-                .map(|value| vec![(name, value)])
-                .unwrap_or_default();
+            let env = original.map_or_default(|value| vec![(name, value)]);
             let mut command = command(shell);
             let plan = planned(&command, &env, true);
             assert_eq!(
@@ -251,8 +249,8 @@ fn planner_path_is_opt_in_and_resources_are_executable_relative() {
         "/repo/target/debug/huterm",
         "/repo/target/release/huterm",
         "/repo/target/debug/examples/smoke",
-        "/repo/target/debug/deps/test",
-        "/repo/target/ghostty-releasesafe/debug/deps/test",
+        "/repo/target/debug/build/huterm-core/0123456789abcdef/out/test",
+        "/repo/target/ghostty-releasesafe/debug/build/huterm-core/0123456789abcdef/out/test",
     ] {
         assert!(
             resource_candidates(Path::new(binary), false)
@@ -342,7 +340,9 @@ fn resources_find_assets_above_nested_target_directories() {
     let _cleanup = Cleanup(root.clone());
     let assets = root.join("assets");
     std::fs::create_dir_all(&assets).unwrap();
-    let binary = root.join("target/ghostty-releasesafe/debug/deps/core-test");
+    let binary = root.join(
+        "target/ghostty-releasesafe/debug/build/huterm-core/0123/out/core-test",
+    );
     assert_eq!(
         resources(&binary, false),
         None,

@@ -1,0 +1,59 @@
+diff --git a/src/app.rs b/src/app.rs
+index f1a55cb5ca1072fa240d45749ed747b538642663..3cae49d69236ae166f3b196be532590c534725df 100644
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -3886,6 +3886,11 @@ pub struct KeystrokeEvent {
+     /// even when this is [`InputPreference::CharacterInput`].
+     pub input_preference: InputPreference,
+ 
++    /// Whether the keystroke is a held key's repeat, from its
++    /// [`KeyDownEvent::is_held`](crate::KeyDownEvent::is_held). Only interceptors receive it set;
++    /// observers and modifier-only keystrokes always see `false`.
++    pub is_held: bool,
++
+     /// The action that was resolved for the keystroke, if any
+     pub action: Option<Box<dyn Action>>,
+ 
+diff --git a/src/window.rs b/src/window.rs
+index 558fa01d0a85385eb6e5e7a51c32799d82544566..028c48f206b6e8dbc7d4666a2ad193142221ff45 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -3235,6 +3235,7 @@ impl Window {
+                 &KeystrokeEvent {
+                     keystroke: keystroke.clone(),
+                     input_preference,
++                    is_held: false,
+                     action: action.map(|action| action.boxed_clone()),
+                     context_stack: context_stack.clone(),
+                 },
+@@ -3248,6 +3249,7 @@ impl Window {
+         &mut self,
+         keystroke: &Keystroke,
+         input_preference: InputPreference,
++        is_held: bool,
+         context_stack: Vec<KeyContext>,
+         cx: &mut App,
+     ) {
+@@ -3256,6 +3258,7 @@ impl Window {
+                 &KeystrokeEvent {
+                     keystroke: keystroke.clone(),
+                     input_preference,
++                    is_held,
+                     action: None,
+                     context_stack: context_stack.clone(),
+                 },
+@@ -7105,10 +7108,14 @@ impl Window {
+ 
+         let input_preference = self.input_preference(event, cx);
+ 
++        let is_held = event
++            .downcast_ref::<KeyDownEvent>()
++            .is_some_and(|key_down| key_down.is_held);
+         cx.propagate_event = true;
+         self.dispatch_keystroke_interceptors(
+             &keystroke,
+             input_preference,
++            is_held,
+             self.context_stack(),
+             cx,
+         );
