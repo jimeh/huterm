@@ -52,3 +52,16 @@ test("the Rust lint, type-check, and test tasks build the GPUI view tests", () =
     [name, /--features (\S+,)?huterm-gpui\/test-support(,|\s)/.test(command ?? "")]));
   expect(enabled).toEqual({ lint: true, typecheck: true, "test:rust": true });
 });
+
+test("no Metal layer turns display sync off", async () => {
+  // Presenting to external displays without sync matches a macOS kernel panic;
+  // see "macOS frame pacing" in docs/agents/window-presentation.md.
+  const offenders: string[] = [];
+  for (const root of ["crates", "third-party/vendor"]) {
+    for await (const file of new Bun.Glob("**/*.{rs,m,mm,swift}").scan(join(repoRoot, root))) {
+      const source = read(join(root, file));
+      if (/setDisplaySyncEnabled(?!\s*[(:]\s*(?:true|YES)\b)|displaySyncEnabled\s*=\s*(?!true|YES)/.test(source)) offenders.push(join(root, file));
+    }
+  }
+  expect(offenders).toEqual([]);
+});

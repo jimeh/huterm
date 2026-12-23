@@ -1,0 +1,592 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 54f4d3d3e9a45b00229510125c6293dd9354d3b5..da048538ccb8566d799e816678e35d6a6474c7ee 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -232,6 +232,20 @@ features = [
+ ]
+ default-features = false
+ 
++[target.'cfg(target_os = "macos")'.dependencies.objc2-metal]
++version = "0.3.2"
++features = ["MTLTexture"]
++default-features = false
++
++[target.'cfg(target_os = "macos")'.dependencies.objc2-quartz-core]
++version = "=0.3.2"
++features = [
++    "CAMetalLayer",
++    "objc2-core-foundation",
++    "objc2-metal",
++]
++default-features = false
++
+ [target.'cfg(target_os = "macos")'.dependencies.objc2-screen-capture-kit]
+ version = "=0.3.2"
+ features = [
+diff --git a/src/drawable_request.rs b/src/drawable_request.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..6cdd558809df4abf843fa99b3ce535472500a4e5
+--- /dev/null
++++ b/src/drawable_request.rs
+@@ -0,0 +1,438 @@
++//! Keep at most one drawable ahead of each window. `nextDrawable` can block
++//! for a second and has no nonblocking variant or configurable timeout.
++use crate::renderer::MetalRenderer;
++use gpui::{BackgroundExecutor, DedicatedExecutor};
++use objc2::{
++    rc::{Retained, autoreleasepool},
++    runtime::ProtocolObject,
++};
++use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
++use std::{cell::OnceCell, sync::Arc, time::Duration};
++
++type Drawable = Retained<ProtocolObject<dyn CAMetalDrawable>>;
++const COLD_BUDGET: Duration = Duration::from_millis(2);
++
++pub(crate) enum Acquired {
++    Drawable(Drawable),
++    Synchronous,
++    Pending,
++    Failed,
++}
++
++/// Encapsulates all mailbox state transitions so no caller outside this module
++/// can remove an in-flight request while an [`Acquisition`] guard holds it.
++mod mailbox {
++    use super::{Acquired, Drawable};
++    use objc2::{Message, rc::Retained};
++    use objc2_foundation::NSSize;
++    use objc2_metal::MTLTexture;
++    use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
++    use parking_lot::{Condvar, Mutex};
++    use std::{sync::Arc, time::Duration};
++
++    struct Layer(Retained<CAMetalLayer>);
++    struct AcquiredDrawable(Drawable);
++
++    // SAFETY: Only nextDrawable runs on the render thread, never AppKit or layer
++    // configuration. The layer is retained through that call, including if the
++    // window closes. This relies on Core Animation synchronizing acquisition with
++    // changes to drawableSize, contentsScale, opaque and presentsWithTransaction,
++    // and allowing release of the retained Metal layer on the worker.
++    unsafe impl Send for Layer {}
++    // SAFETY: Metal allows cross-thread drawable handoff. The worker relinquishes
++    // the retained drawable under the mutex before the window uses it.
++    unsafe impl Send for AcquiredDrawable {}
++
++    #[derive(Default)]
++    enum State {
++        #[default]
++        Idle,
++        Queued {
++            size: NSSize,
++            layer: Layer,
++        },
++        Acquiring {
++            size: NSSize,
++            discard: bool,
++        },
++        Complete {
++            size: NSSize,
++            drawable: Option<AcquiredDrawable>,
++        },
++    }
++
++    impl State {
++        fn requested_size(&self) -> Option<NSSize> {
++            match self {
++                Self::Idle => None,
++                Self::Queued { size, .. }
++                | Self::Acquiring { size, .. }
++                | Self::Complete { size, .. } => Some(*size),
++            }
++        }
++    }
++
++    #[derive(Default)]
++    pub(super) struct Mailbox {
++        state: Mutex<State>,
++        completed: Condvar,
++    }
++
++    /// Owns the only transition out of `Acquiring`. An early return or Rust
++    /// unwind publishes failure and wakes any waiting transaction.
++    pub(super) struct Acquisition {
++        mailbox: Arc<Mailbox>,
++        layer: Layer,
++        result: Option<AcquiredDrawable>,
++    }
++
++    impl Acquisition {
++        pub(super) fn run(mut self) {
++            self.result = self.layer.0.nextDrawable().map(AcquiredDrawable);
++        }
++
++        #[cfg(test)]
++        pub(super) fn is_discarded(&self) -> bool {
++            matches!(
++                *self.mailbox.state.lock(),
++                State::Acquiring { discard: true, .. }
++            )
++        }
++    }
++
++    impl Drop for Acquisition {
++        fn drop(&mut self) {
++            let unwanted = self.mailbox.finish(self.result.take());
++            drop(unwanted);
++        }
++    }
++
++    impl Mailbox {
++        pub(super) fn queue_if_idle(&self, layer: &CAMetalLayer, spawn_worker: impl FnOnce()) {
++            let mut state = self.state.lock();
++            if matches!(*state, State::Idle) {
++                *state = State::Queued {
++                    size: layer.drawableSize(),
++                    layer: Layer(layer.retain()),
++                };
++                spawn_worker();
++            }
++        }
++
++        pub(super) fn begin(self: &Arc<Self>) -> Option<Acquisition> {
++            let mut state = self.state.lock();
++            // A transaction can cancel queued work before the worker runs.
++            match std::mem::replace(&mut *state, State::Idle) {
++                State::Queued { size, layer } => {
++                    *state = State::Acquiring {
++                        size,
++                        discard: false,
++                    };
++                    Some(Acquisition {
++                        mailbox: self.clone(),
++                        layer,
++                        result: None,
++                    })
++                }
++                other => {
++                    *state = other;
++                    None
++                }
++            }
++        }
++
++        fn finish(&self, result: Option<AcquiredDrawable>) -> Option<AcquiredDrawable> {
++            let mut state = self.state.lock();
++            let unwanted = match std::mem::replace(&mut *state, State::Idle) {
++                State::Acquiring { discard: true, .. } => result,
++                State::Acquiring {
++                    size,
++                    discard: false,
++                } => {
++                    *state = State::Complete {
++                        size,
++                        drawable: result,
++                    };
++                    None
++                }
++                other => {
++                    *state = other;
++                    unreachable!("Acquisition owns the only transition out of Acquiring")
++                }
++            };
++            drop(state);
++            self.completed.notify_one();
++            unwanted
++        }
++
++        pub(super) fn discard(&self) {
++            let mut state = self.state.lock();
++            if let State::Acquiring { discard, .. } = &mut *state {
++                // Metal can't cancel the call. A new draw may still reclaim it.
++                *discard = true;
++            } else {
++                let unused = std::mem::take(&mut *state);
++                drop(state);
++                drop(unused);
++            }
++        }
++
++        pub(super) fn take_for_draw(
++            &self,
++            layer: &CAMetalLayer,
++            presents_with_transaction: bool,
++            cold_budget: Option<Duration>,
++            spawn_worker: impl FnOnce(),
++        ) -> Acquired {
++            let size = layer.drawableSize();
++            let mut state = self.state.lock();
++            // A resize must cover the new bounds in this refresh, even if the
++            // display link beats AppKit's transaction callback to the draw.
++            let synchronous =
++                presents_with_transaction || state.requested_size().is_some_and(|req| req != size);
++            let cold = match &mut *state {
++                State::Idle if synchronous => return Acquired::Synchronous,
++                State::Idle => {
++                    *state = State::Queued {
++                        size,
++                        layer: Layer(layer.retain()),
++                    };
++                    spawn_worker();
++                    true
++                }
++                State::Acquiring { discard, .. } => std::mem::take(discard),
++                State::Queued { .. } | State::Complete { .. } => false,
++            };
++            if synchronous {
++                // Cancel queued work, but never race an acquisition already in Metal.
++                while matches!(*state, State::Acquiring { .. }) {
++                    self.completed.wait(&mut state);
++                }
++            } else {
++                // Only wait after idle. A pending prefetch never blocks animation.
++                if cold && let Some(budget) = cold_budget {
++                    self.completed.wait_for(&mut state, budget);
++                }
++                if !matches!(*state, State::Complete { .. }) {
++                    return Acquired::Pending;
++                }
++            }
++            let taken = std::mem::take(&mut *state);
++            drop(state);
++            match taken {
++                State::Complete {
++                    drawable: Some(AcquiredDrawable(drawable)),
++                    ..
++                } => {
++                    let texture = drawable.texture();
++                    if texture.width() == size.width as usize
++                        && texture.height() == size.height as usize
++                    {
++                        Acquired::Drawable(drawable)
++                    } else {
++                        Acquired::Synchronous
++                    }
++                }
++                // Metal already attempted this frame. Don't pay a second timeout
++                // during a transaction or keep retrying a static scene every tick.
++                // The last image remains visible until the next invalidation.
++                State::Complete { drawable: None, .. } => Acquired::Failed,
++                State::Queued { .. } => Acquired::Synchronous,
++                State::Idle | State::Acquiring { .. } => {
++                    unreachable!("waited for completion; request cannot be discarded during a draw")
++                }
++            }
++        }
++
++        #[cfg(test)]
++        pub(super) fn is_idle(&self) -> bool {
++            matches!(*self.state.lock(), State::Idle)
++        }
++
++        #[cfg(test)]
++        pub(super) fn is_failed(&self) -> bool {
++            matches!(*self.state.lock(), State::Complete { drawable: None, .. })
++        }
++    }
++}
++
++use mailbox::Mailbox;
++
++#[derive(Default)]
++pub(crate) struct DrawableRequest {
++    worker: OnceCell<DedicatedExecutor>,
++    mailbox: Arc<Mailbox>,
++}
++
++impl DrawableRequest {
++    fn spawn_worker(&self, executor: &BackgroundExecutor) {
++        let worker = self.worker.get_or_init(|| {
++            let worker = DedicatedExecutor::new(&executor.scheduler_executor());
++            // gpui_scheduler 0.3.0 cannot set a dedicated thread's priority, so
++            // the thread sets its own. The test scheduler has no real thread.
++            if !executor.is_test() {
++                worker.spawn(async { raise_thread_priority() }).detach();
++            }
++            worker
++        });
++        let mailbox = self.mailbox.clone();
++        worker
++            .spawn(async move {
++                // Include the release of the layer and any unwanted drawable.
++                autoreleasepool(move |_| {
++                    if let Some(acquisition) = mailbox.begin() {
++                        acquisition.run();
++                    }
++                });
++            })
++            .detach();
++    }
++
++    pub(crate) fn prefetch(&self, layer: &CAMetalLayer, executor: &BackgroundExecutor) {
++        self.mailbox
++            .queue_if_idle(layer, || self.spawn_worker(executor));
++    }
++
++    pub(crate) fn discard(&self) {
++        self.mailbox.discard();
++    }
++
++    pub(crate) fn for_draw(
++        &self,
++        renderer: &MetalRenderer,
++        executor: &BackgroundExecutor,
++    ) -> Acquired {
++        let layer = renderer.layer().expect("window renderer has a layer");
++        let cold_budget = (!executor.is_test()).then_some(COLD_BUDGET);
++        self.mailbox.take_for_draw(
++            layer,
++            renderer.presents_with_transaction(),
++            cold_budget,
++            || self.spawn_worker(executor),
++        )
++    }
++}
++
++/// Runs the current thread at user-interactive QoS, because the main thread
++/// waits on it.
++fn raise_thread_priority() {
++    const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
++    unsafe extern "C" {
++        fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
++    }
++    // SAFETY: Sets only the current thread's own QoS class.
++    unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) };
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use gpui::{DevicePixels, TestAppContext, size};
++    use objc2::Message;
++    use objc2_foundation::NSSize;
++    use objc2_metal::MTLTexture;
++
++    #[gpui::test]
++    fn drawable_lifecycle(cx: &mut TestAppContext) {
++        let mut renderer = MetalRenderer::new(Default::default(), false, false).unwrap();
++        renderer.update_drawable_size(size(DevicePixels(64), DevicePixels(64)));
++        let layer = renderer.layer().unwrap().retain();
++        let executor = &cx.background_executor;
++        let request = DrawableRequest::default();
++        let prefetch = || request.prefetch(&layer, executor);
++        let draw = |renderer: &MetalRenderer| request.for_draw(renderer, executor);
++        let resize = |width| layer.setDrawableSize(NSSize::new(width, 64.));
++        let check_drawable = |renderer: &MetalRenderer, width| {
++            let Acquired::Drawable(drawable) = draw(renderer) else {
++                panic!("expected a drawable of width {width}");
++            };
++            assert_eq!(drawable.texture().width(), width);
++        };
++
++        // The first tick is too early. The next consumes the same request.
++        prefetch();
++        assert!(matches!(draw(&renderer), Acquired::Pending));
++        cx.run_until_parked();
++        check_drawable(&renderer, 64);
++
++        // Resize both after the worker finishes and before it starts.
++        prefetch();
++        cx.run_until_parked();
++        resize(80.);
++        assert!(matches!(draw(&renderer), Acquired::Synchronous));
++        prefetch();
++        resize(96.);
++        assert!(matches!(draw(&renderer), Acquired::Synchronous));
++        prefetch();
++        cx.run_until_parked();
++        check_drawable(&renderer, 96);
++
++        // Stand in for Metal returning nil. Report it once, then recover.
++        prefetch();
++        drop(request.mailbox.begin().unwrap());
++        assert!(matches!(draw(&renderer), Acquired::Failed));
++        assert!(matches!(draw(&renderer), Acquired::Pending));
++        cx.run_until_parked();
++        check_drawable(&renderer, 96);
++
++        // Occlusion while inside Metal must discard the late result and
++        // prevent a second acquisition until the first one returns.
++        prefetch();
++        let acquiring = request.mailbox.begin().unwrap();
++        request.discard();
++        prefetch();
++        cx.run_until_parked();
++        autoreleasepool(move |_| acquiring.run());
++        assert!(request.mailbox.is_idle());
++
++        renderer.set_presents_with_transaction(true);
++        // Dropping an unfinished acquisition must publish failure, even for
++        // a transaction. Check before drawing so a missing guard fails rather
++        // than leaving the test waiting forever.
++        prefetch();
++        drop(request.mailbox.begin().unwrap());
++        assert!(request.mailbox.is_failed());
++        assert!(matches!(draw(&renderer), Acquired::Failed));
++
++        prefetch();
++        cx.run_until_parked();
++        check_drawable(&renderer, 96);
++        prefetch();
++        cx.run_until_parked();
++        resize(112.);
++        assert!(matches!(draw(&renderer), Acquired::Synchronous));
++        prefetch();
++        assert!(matches!(draw(&renderer), Acquired::Synchronous));
++        cx.run_until_parked();
++        assert!(request.mailbox.is_idle());
++
++        // AppKit stops the link before a transaction. Finish only after the
++        // transaction reclaims the call. Both outcomes must wake the waiter.
++        let real =
++            BackgroundExecutor::new(Arc::new(gpui_platform_apple::AppleDispatcher::new()))
++                .scheduler_executor();
++        for fail in [false, true] {
++            prefetch();
++            let acquiring = request.mailbox.begin().unwrap();
++            request.discard();
++            real.spawn_dedicated(move |_| async move {
++                while acquiring.is_discarded() {
++                    std::thread::yield_now();
++                }
++                autoreleasepool(move |_| {
++                    if fail {
++                        drop(acquiring);
++                    } else {
++                        acquiring.run();
++                    }
++                });
++            })
++            .detach();
++            if fail {
++                assert!(matches!(draw(&renderer), Acquired::Failed));
++            } else {
++                check_drawable(&renderer, 112);
++            }
++        }
++    }
++}
+diff --git a/src/gpui_platform_macos.rs b/src/gpui_platform_macos.rs
+index c117e0ce99a832abf374b2cdb415b42c06d7ec21..33128730c03a3a641850e684c72dd64c0568246e 100644
+--- a/src/gpui_platform_macos.rs
++++ b/src/gpui_platform_macos.rs
+@@ -6,6 +6,7 @@
+ 
+ mod display;
+ mod display_link;
++mod drawable_request;
+ mod events;
+ mod keyboard;
+ mod pasteboard;
+diff --git a/src/window.rs b/src/window.rs
+index 7137a05135b03f030c1fb9f94381049ec1fab957..6a1c381bf99a6f108ec84ca1b7e09a641e5b387b 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -1,6 +1,8 @@
+ use crate::{
+     BoolExt, MacDisplay, NSRange, NSStringExt, TISCopyCurrentKeyboardInputSource,
+-    TISGetInputSourceProperty, WindowFrameSource, events::platform_input_from_native,
++    TISGetInputSourceProperty, WindowFrameSource,
++    drawable_request::{Acquired, DrawableRequest},
++    events::platform_input_from_native,
+     kTISPropertyInputSourceIsASCIICapable, kTISPropertyInputSourceType, kTISTypeKeyboardInputMode,
+     ns_string, renderer,
+ };
+@@ -684,6 +686,7 @@ struct MacWindowState {
+     cursor_visible: Arc<AtomicBool>,
+     frame_source: FrameSource,
+     renderer: renderer::Renderer,
++    drawable: DrawableRequest,
+     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
+     event_callback: Option<Box<dyn FnMut(PlatformInput) -> gpui::DispatchEventResult>>,
+     activate_callback: Option<Box<dyn FnMut(bool)>>,
+@@ -925,6 +928,7 @@ impl MacWindowState {
+     }
+ 
+     fn stop_display_link(&mut self) {
++        self.drawable.discard();
+         match &mut self.frame_source {
+             FrameSource::View(link) => link.stop(),
+             FrameSource::DisplayLink(Some(frame_source)) => frame_source.stop(),
+@@ -1201,6 +1205,7 @@ impl MacWindow {
+                     cursor_visible,
+                     frame_source,
+                     renderer,
++                    drawable: DrawableRequest::default(),
+                     request_frame_callback: None,
+                     event_callback: None,
+                     activate_callback: None,
+@@ -1488,6 +1493,7 @@ impl Drop for MacWindow {
+         // the adapter here so the native view, its `CAMetalLayer` and the
+         // renderer's command queue are actually released with the window.
+         drop(this.accesskit_adapter.take());
++        this.drawable.discard();
+         this.renderer.destroy();
+         let window = this.native_window;
+         let sheet_parent = this.sheet_parent.take();
+@@ -2263,17 +2269,37 @@ impl PlatformWindow for MacWindow {
+         self.0.as_ref().lock().toggle_tab_bar_callback = Some(callback);
+     }
+ 
+-    fn draw(&self, scene: &gpui::Scene) {
+-        if let Some(view_link) = &self.2 {
+-            view_link.did_present();
+-        }
++    fn draw(&self, scene: &gpui::Scene) -> gpui::DrawOutcome {
+         let mut this = self.0.lock();
++        let acquired = if let Some(view_link) = &self.2 {
++            let result = this.drawable.for_draw(
++                &this.renderer,
++                &this.background_executor,
++            );
++            if matches!(result, Acquired::Pending) {
++                drop(this);
++                log::trace!("no drawable ready, deferring presentation");
++                return gpui::DrawOutcome::Deferred;
++            }
++            if !matches!(result, Acquired::Failed) {
++                view_link.did_present();
++            }
++            result
++        } else {
++            Acquired::Synchronous
++        };
+         let native_view_layout = native_views::plan_layout(&this, scene);
+         native_views::update_background(&mut this, scene);
+         native_views::scene_drawn(&mut this, scene);
+-        this.renderer.draw(scene);
++        match acquired {
++            Acquired::Drawable(drawable) => this.renderer.draw_with_drawable(scene, Some(drawable)),
++            Acquired::Synchronous => this.renderer.draw(scene),
++            Acquired::Failed => log::error!("failed to retrieve next drawable"),
++            Acquired::Pending => unreachable!("deferred above"),
++        }
+         drop(this);
+         native_views::apply_layout(&self.0, native_view_layout);
++        gpui::DrawOutcome::Presented
+     }
+ 
+     unsafe fn attach_native_view(
+@@ -3815,7 +3841,20 @@ fn display_link_frame(window_state: &Rc<Mutex<MacWindowState>>) {
+         signal_source: FrameRequestSource::NativeCallback,
+         ..Default::default()
+     });
+-    window_state.lock().request_frame_callback = Some(callback);
++    let mut lock = window_state.lock();
++    lock.request_frame_callback = Some(callback);
++    // Acquire at most one frame ahead, and only while GPUI wants another frame.
++    // Without that demand, return the drawable so a window that went idle
++    // doesn't hold one of the layer's three.
++    if frames.has_pending_wake() {
++        lock.drawable.prefetch(
++            lock.renderer.layer().expect("window renderer has a layer"),
++            &lock.background_executor,
++        );
++    } else {
++        lock.drawable.discard();
++    }
++    drop(lock);
+     frames.end_frame();
+     native_views::check_pointer_after_frame(window_state);
+ }

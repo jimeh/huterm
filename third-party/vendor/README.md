@@ -8,15 +8,16 @@ Each patch has a stable name, a description, and an upstream link when available
 Keep each coherent fix together. GPUI's core crate (`gpui`) has hidden-window
 creation, file-drop pointer-modality, test-window accessibility, keystroke
 held-flag, App-free keybinding loader, native key identity, accessibility
-window-bounds, and synchronous window-opening patches. Its Linux platform crate
-(`gpui_platform_linux`) has X11 file-drop, key-repeat, native key identity,
-accessibility window-bounds, and bounded notification-wait patches. Its macOS
-platform crate (`gpui_platform_macos`) has offscreen-screen, per-window
-frame-constraint, native key identity, `CVDisplayLink` frame-source, and
-accessibility view adapter patches. Its Apple and wgpu text-system crates
-(`gpui_platform_apple` and `gpui_renderer_wgpu`) have the icon-font exception
-patch, and the Apple crate also turns off Metal display sync. AccessKit's
-macOS adapter has the terminal text patches described below.
+window-bounds, synchronous window-opening, and deferred-presentation patches.
+Its Linux platform crate (`gpui_platform_linux`) has X11 file-drop, key-repeat,
+native key identity, accessibility window-bounds, bounded notification-wait,
+and deferred-presentation patches. Its macOS platform crate
+(`gpui_platform_macos`) has offscreen-screen, per-window frame-constraint,
+native key identity, off-main drawable, and accessibility view adapter patches.
+Its Apple and wgpu text-system crates (`gpui_platform_apple` and
+`gpui_renderer_wgpu`) have the icon-font exception patch, and the Apple crate
+also draws into a drawable acquired elsewhere. AccessKit's macOS adapter has
+the terminal text patches described below.
 
 Normal Cargo builds use the fully patched vendored source through
 `[patch.crates-io]`. They do not apply patches. Verify the recipe with:
@@ -252,46 +253,39 @@ Huterm settles the pending-open interleavings that issue #516 lists and
 opens windows asynchronously; the window lifecycle tests and both platforms'
 desktop smokes cover the call sites.
 
-## GPUI frame source
+## GPUI frame source and drawables
 
-GPUI 0.3.0 paces each macOS 14+ window with its view's `CADisplayLink`. The
-`cv-display-link` patch makes `uses_view_frame_source` return false, so every
-window joins the shared `CVDisplayLink` registry GPUI keeps for earlier
-systems. On real hardware a view link that GPUI recreated as a quake window
-became visible sometimes stayed unpaused with a frame pending and never fired,
-so the quake smoke's echo after a canceled Quit timed out; `main` and a forced
-`CVDisplayLink` passed. In virtual machines, GPUI's earlier
-`CAMetalDisplayLink` source also stopped after a short burst while
-`CVDisplayLink` kept ticking, which the former `vm-display-link` patch handled.
-Upstream replaced that source with the view link for other reasons: it
-scheduled drawables several frames ahead, needed manual display tracking, and
-froze windows after sleep.
+Each macOS window keeps GPUI 0.3.0's own frame source, its view's
+`CADisplayLink`. Four patches backport two upstream changes that landed after
+0.3.0:
 
-GPUI's `CVDisplayLink` registry has no demand pausing, so a visible idle window
-takes every tick. The patch adds `DisplayLinkDemand`: a window leaves the
-registry after `IDLE_TICKS_BEFORE_LEAVING` (30) ticks without a present or a
-frame request. The next `schedule_frame` or frame-waker call queues a
-main-queue task that rejoins the link and draws at once, because GPUI's frame
-waker must not take the window lock. `step` ignores ticks the link queued
-before the window left it; GPUI's dirty state survives, and the window rejoins
-through that resume or through the occlusion, screen, or transaction-draw
-restart. The tracker lives in `display_link_demand.rs`, which
-`huterm-gpui`'s `gpui_display_link_demand` test compiles directly. The grace
-period keeps keystroke latency at `main`'s level; leaving
-after one idle tick cost about a frame.
+- `draw-outcome` in `gpui` and `gpui_platform_linux` makes
+  `PlatformWindow::draw` return `DrawOutcome`. After `Deferred`, GPUI keeps the
+  built scene, asks for another frame, and presents without redrawing or
+  throttling. Linux always returns `Presented`.
+- `off-main-drawable` in `gpui_platform_macos` and `draw-with-drawable` in
+  `gpui_platform_apple` call `nextDrawable` on one worker thread per window, at
+  most one frame ahead. That call can block for up to a second. Before
+  the backport, `bench:scroll` runs had 1 to 169 main-thread blocks over 2 ms;
+  with it, 8 runs had none.
 
-Under `CVDisplayLink` pacing, presented drawables queue for vsync and
-`nextDrawable` blocks the main thread for up to a frame, which delayed scroll
-snapshot replies past `bench:scroll`'s budget. The `gpui_platform_apple`
-`no-display-sync` patch turns off the layer's display sync, as proposed in
-GPUI's issue tracker, so a drawable stays free. Composited windows still
-update at vsync; direct-to-display presentation in native fullscreen may tear.
+The main thread still waits in three cases, as upstream does: up to 2 ms for
+the first frame after idle, for an acquisition already in progress when the
+window changes size or presents in a Core Animation transaction, and for a
+synchronous `nextDrawable` in those same cases when no usable drawable is
+ready. When Metal returns no drawable, the last image stays until the next
+invalidation, as it did with synchronous acquisition.
 
-[Window presentation](../../docs/agents/window-presentation.md#quake-windows)
-records the measurements. Apple deprecated `CVDisplayLink` in macOS 15. Drop
-`cv-display-link` and `no-display-sync` together when `smoke:macos-quake` on
-real hardware and CI's macOS smokes pass with upstream's view link, and the
-idle, scroll, and output-latency benchmarks stay within `main`'s range.
+The macOS patch differs from upstream in one place: `gpui_scheduler` 0.3.0
+cannot name a dedicated thread or set its priority, so the worker raises its own
+QoS class. `huterm-gpui`'s `gpui_drawable_request` test compiles
+`drawable_request.rs` directly and runs its lifecycle test. The upstream
+deferred-presentation test in `gpui` does not run in Huterm's CI, so run it from
+a scratch copy of the crate after changing `draw-outcome`.
+
+Drop all four patches when a GPUI release includes both changes. Do not turn off
+the layer's display sync to avoid the `nextDrawable` wait; see
+[Window presentation](../../docs/agents/window-presentation.md#macos-frame-pacing).
 
 ## GPUI keybinding loading without an App
 

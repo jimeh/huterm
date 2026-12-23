@@ -197,13 +197,6 @@ impl MetalRenderer {
         // https://developer.apple.com/documentation/metal/managing-your-game-window-for-metal-in-macos
         layer.setOpaque(!transparent);
         layer.setMaximumDrawableCount(3);
-        // Huterm paces macOS frames with CVDisplayLink, whose callback reaches
-        // the main thread late enough that presented drawables queue for
-        // vsync and `nextDrawable` blocks for up to a frame. Presenting without
-        // display sync keeps a drawable free. Composited windows still update
-        // at vsync; direct-to-display presentation may tear.
-        #[cfg(target_os = "macos")]
-        layer.setDisplaySyncEnabled(false);
         // Allow texture reading for visual tests and UI automation screenshots
         // (captures without ScreenCaptureKit). Only debug builds pay the
         // presentation cost, even when `test-support` is compiled in.
@@ -466,6 +459,16 @@ impl MetalRenderer {
     }
 
     pub fn draw(&mut self, scene: &Scene) {
+        self.draw_with_drawable(scene, None);
+    }
+
+    /// Draw into a drawable acquired in advance from this renderer's layer,
+    /// or acquire one synchronously when `None` is passed.
+    pub fn draw_with_drawable(
+        &mut self,
+        scene: &Scene,
+        acquired: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
+    ) {
         let layer = match &self.layer {
             Some(l) => l.clone(),
             None => {
@@ -482,7 +485,13 @@ impl MetalRenderer {
             self.shows_native_views = shows_native_views;
             layer.setOpaque(self.opaque && !shows_native_views);
         }
-        let Some(drawable) = layer.nextDrawable() else {
+        debug_assert!(
+            acquired
+                .as_ref()
+                .is_none_or(|drawable| std::ptr::eq(&*drawable.layer(), &*layer)),
+            "drawable must come from this renderer's layer"
+        );
+        let Some(drawable) = acquired.or_else(|| layer.nextDrawable()) else {
             log::error!(
                 "failed to retrieve next drawable, drawable size: {:?}",
                 layer.drawableSize()

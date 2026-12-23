@@ -163,8 +163,8 @@ the host, so parallel sessions do not collide. Install Tart first; these
 tasks sit alongside the host `smoke:macos-*` tasks and do not replace them.
 The host tasks instead take turns through
 [the host smoke lock](desktop-smokes.md#host-smoke-lock). Hosts, VMs, and CI
-all pace GPUI frames with `CVDisplayLink` (see
-[window presentation](window-presentation.md#quake-windows)).
+all pace GPUI frames with the view's `CADisplayLink` (see
+[window presentation](window-presentation.md#macos-frame-pacing)).
 
 ```sh
 mise run vm:macos:smoke

@@ -22,7 +22,7 @@ windows created without a native adapter retain fallback polling. Keep the
 Quake and ordinary fullscreen state owners separate, sharing only coalesced wake
 and earliest-deadline mechanics. Each Quake presentation owns its observers and
 pending work; animations use the shared workspace frame registration and an
-active-only target-display clock or refresh-derived fallback. Hidden healthy
+active-only refresh-derived deadline. Hidden healthy
 Quake owners have no periodic work; macOS visible non-fullscreen profiles retain
 a one-second work-area safety sample for external Dock changes. AppKit setters
 and presentation cleanup,
@@ -281,47 +281,6 @@ AppKit returns no NSScreen for a fully offscreen window during quake slides.
 GPUI display-link and maximization getters must handle nil; screen and occlusion
 callbacks restart the display link when the window returns.
 
-Every macOS window paces its frames with `CVDisplayLink`. GPUI 0.3.0 uses the
-view's `CADisplayLink` on macOS 14+, and the `cv-display-link` patch replaces
-that choice. With the view link on real hardware, the quake smoke's echo after
-a canceled Quit timed out while `main` passed: a link that GPUI recreated as
-the window became visible during a quake show or hide sometimes stayed
-unpaused, with a frame pending, and never fired, so the window drew nothing.
-Rebuilding the link again when the window changed screen did not prevent it,
-and forcing `CVDisplayLink` passed. GPUI's earlier `CAMetalDisplayLink`
-source failed in virtual machines instead: on Apple-virtualized macOS
-(GitHub's macos-15 and macos-26 runners, kernel `RELEASE_ARM64_VMAPPLE`), it
-stopped issuing updates after a short burst while unpaused, while a
-`CVDisplayLink` on the same display kept ticking at about 60 Hz. Host runs, VM
-runs, and CI therefore exercise the same frame source. GPUI's early draw after
-a key press, `draw_after_input`, needs the view link and stays inactive.
-
-GPUI's `CVDisplayLink` source ticks for as long as a window is visible: two
-idle windows took about 123 wakeups per second against `main`'s 3.4. The patch
-pauses on demand instead. A window leaves its display's link after
-`IDLE_TICKS_BEFORE_LEAVING` (30) consecutive ticks without a present or a
-frame request, and the next request rejoins the link and draws at once rather
-than waiting a tick. Leaving after a single idle tick matched `main`'s idle
-cost but put input frames about a frame behind: painted keystroke medians of
-9-12 ms against `main`'s 4.6-8.1 ms, and a failed 8 ms `bench:scroll` wakeup
-budget. With the grace period, keystrokes painted in 4.0-4.8 ms and echo in
-5.6-5.7 ms, at `main`'s idle cost.
-
-`bench:scroll` still failed its wakeup budget in 4 of 7 runs, because
-`nextDrawable` blocked the main thread for over 2 ms about 200 times a run, up
-to 12.9 ms: `CVDisplayLink` callbacks reach the main thread late enough that
-presented drawables queue for vsync. The `gpui_platform_apple`
-`no-display-sync` patch turns off the Metal layer's display sync, which cut
-the blocks to one or two a run, and `bench:scroll` passed 7 of 7. Composited
-windows still update at vsync; direct-to-display presentation, in native
-fullscreen with an opaque background, may tear.
-
-`CVDisplayLink` still stops while the window lacks the Visible occlusion bit.
-The `macos-offscreen-screen` patch remains for the maximized check and backing
-scale. The quake smoke's recreated window shows frame delivery indirectly:
-only a delivered frame renews the snapshot allowance, so its echo after
-`READY` and after a canceled Quit each need one.
-
 Reassert macOS quake geometry during settling after changing presentation options.
 AppKit can move the frame after its initial write. Keep X11 fullscreen geometry
 under the window manager and retain the native-transition gate.
@@ -403,9 +362,8 @@ leases and native state; re-enter the transition path for changed profile or
 target geometry. Fullscreen geometry ignores work-area-only changes.
 
 Quake presentation is driven by owned native observers and explicit deadlines.
-Animations share the workspace frame callback. On macOS 14+, an offscreen or
-unmapped animation uses a display link from its selected `NSScreen` until window
-frames arrive; stalled clocks use refresh-derived pacing only while animating.
+Animations share the workspace frame callback. Until window frames arrive, or
+when they stall, an active animation advances on refresh-derived deadlines.
 X11 uses one private cancellable event connection shared by Quake windows, with
 RandR timing for the active animation fallback. A missing refresh rate uses a
 reported 16 ms compatibility cadence.
@@ -416,8 +374,36 @@ second. Hidden profiles release that timer and resample on summon; display,
 Space, and Huterm presentation-lease changes still wake them immediately.
 An X11 observer connection failure is reported and enables a one-second safety
 sample for its affected owners. Smoke inspection reports `work_area_fallback`,
-`quake_timer`, `quake_clock`, and `quake_frame_demand`; the state publisher never
-wakes production work.
+`quake_timer`, and `quake_frame_demand`; the state publisher never wakes
+production work.
+
+## macOS frame pacing
+
+Every macOS window paces its frames with GPUI's own source, the view's
+`CADisplayLink`, on hosts, in VMs, and in CI. GPUI pauses it when nothing needs
+drawing and rebuilds it when the window becomes visible.
+
+Never turn off a Metal layer's display sync. Presenting with
+`displaySyncEnabled` off while external displays were attached was followed by
+a macOS kernel panic (`AMCC0 DCS`) that froze every display and rebooted the Mac
+when a quake window opened with two external 4K displays. Other projects'
+reports tie the same panic to unsynchronized presents on external displays, and
+turning sync back on stopped it for them. The cause was not reproduced on
+purpose here. `scripts/policy-alignment.test.ts` rejects source that turns sync
+off, and `gpui_drawable_request` checks the layer GPUI creates.
+
+With sync on, `nextDrawable` can block for a frame or more, so a vendored
+backport acquires drawables on a worker thread; see
+[the vendor guide](../../third-party/vendor/README.md#gpui-frame-source-and-drawables).
+
+Do not add a second `CADisplayLink` to pace quake slides. Huterm once created a
+short-lived `NSScreen` link per slide, next to each window's view link. After a
+canceled Quit, every `CADisplayLink` in the process could stop firing while
+unpaused, until all of them were released: 30 of 30 canceled Quits stalled with
+the slide link, and none of 393 stress steps did without it. The stalled window
+drew nothing, which looked like a GPUI fault. The refresh-derived deadline
+covers the offscreen part of a slide instead. The smoke's echo after `READY` and
+after a canceled Quit each need a delivered frame, so they catch this stall.
 
 ## Title row and window decorations
 
