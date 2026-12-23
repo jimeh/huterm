@@ -5,6 +5,8 @@ Status: implemented in PR #159, as a reviewed follow-up to merged PR #157
 Opus 5.5 at high effort agree on this plan. The implementation and focused
 macOS/Linux validation and paired measurements are complete in PR #159.
 See the [comparison and coverage limits](../performance/gpui-terminal-renderer.md#quake-event-scheduling-comparison-2026-09-24).
+The target-display clock was removed in the change for issue #520, because it
+could stall GPUI's own display links; the refresh-derived fallback replaces it.
 
 ## Outcome and scope
 

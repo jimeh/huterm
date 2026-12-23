@@ -253,8 +253,7 @@ async function check(executable: string, engine: string, witnessExecutable?: str
     };
     const work = {
       timers: delta("quake_timer_fires"),
-      frames: delta("quake_window_frames") + delta("quake_native_frames"),
-      rawFrames: delta("quake_raw_native_frames"),
+      frames: delta("quake_window_frames"),
       facts: delta("quake_fact_wakes"), nativeWakes: delta("quake_native_wakes"),
       passes: delta("quake_passes"), viewWakes: delta("quake_view_wakes"),
       internalWakes: delta("quake_intent_wakes") + delta("quake_continuation_wakes") + delta("quake_effect_wakes"),
@@ -365,9 +364,8 @@ async function check(executable: string, engine: string, witnessExecutable?: str
     await waitFor(witnessActive, "external focus return");
     await waitFor(async () => {
       const value = await current();
-      return value?.quake_timer === "false" && value.quake_clock === "false" &&
-        value.quake_frame_demand === "false" && value.work_area_fallback === "false";
-    }, "hidden quake releases timers and animation clocks");
+      return value?.quake_timer === "false" && value.quake_frame_demand === "false" && value.work_area_fallback === "false";
+    }, "hidden quake releases timers and frame demand");
     await checkIdle("hidden");
 
     if ((await current())?.terminal_visible !== "false") throw new Error("hidden terminal remains active for snapshots");

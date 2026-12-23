@@ -1,6 +1,6 @@
-//! Each presentation owns its driver, native subscriptions and animation clock.
+//! Each presentation owns its driver, native subscriptions and frame admission.
 use super::*;
-use crate::quake::observation::{FRAME, Signal};
+use crate::quake::observation::Signal;
 
 #[derive(Clone, Copy)]
 pub(super) enum WakeSource {
@@ -19,7 +19,6 @@ pub(super) struct Work {
     task: Option<gpui::Task<()>>,
     display: Option<String>,
     admission: Admission,
-    warned_clock: bool,
     area_deadline: Option<Instant>,
     pub failure: Failure,
     timers: Rc<Cell<u64>>,
@@ -30,7 +29,6 @@ pub(super) struct Work {
 }
 impl Drop for Work {
     fn drop(&mut self) {
-        self.signal.invalidate_frames();
         self.wake.stop();
     }
 }
@@ -58,7 +56,6 @@ impl Work {
             task: None,
             display: None,
             admission: Admission::new(),
-            warned_clock: false,
             area_deadline: None,
             failure: Failure::default(),
             timers,
@@ -80,20 +77,8 @@ impl Work {
             self.passes.set(self.passes.get() + 1);
         }
     }
-    fn clock_installed(&mut self, running: anyhow::Result<bool>) {
-        self.admission.clock_running =
-            running.as_ref().copied().unwrap_or(false);
-        if let Err(error) = running
-            && !self.warned_clock
-        {
-            self.warned_clock = true;
-            eprintln!(
-                "Quake target-display clock: {error:#}; using refresh-derived active fallback"
-            );
-        }
-    }
     pub fn invalidate(&mut self) {
-        self.admission.invalidate(&self.signal);
+        self.admission.invalidate();
         self.display = None;
     }
     pub fn frame_schedule(&self) -> AnimationSchedule {
@@ -109,21 +94,18 @@ impl Work {
         }
         self.admission.window_frame(now, &self.signal);
     }
-    pub fn take_frame(&mut self, now: Instant, flags: u8) -> bool {
-        self.admission.take_frame(now, flags, &self.signal)
+    pub fn take_frame(&mut self, now: Instant) -> bool {
+        self.admission.take_frame(now)
     }
     pub fn inspect(&self) -> String {
         format!(
-            "quake_timer={}\nquake_clock={}\nquake_frame_demand={}\nwork_area_fallback={}\nquake_timer_fires={}\nquake_window_frames={}\nquake_native_frames={}\nquake_fact_wakes={}\nquake_raw_native_frames={}\nquake_passes={}\nquake_intent_wakes={}\nquake_view_wakes={}\nquake_native_wakes={}\nquake_continuation_wakes={}\nquake_effect_wakes={}\nquake_pending={}",
+            "quake_timer={}\nquake_frame_demand={}\nwork_area_fallback={}\nquake_timer_fires={}\nquake_window_frames={}\nquake_fact_wakes={}\nquake_passes={}\nquake_intent_wakes={}\nquake_view_wakes={}\nquake_native_wakes={}\nquake_continuation_wakes={}\nquake_effect_wakes={}\nquake_pending={}",
             self.wake.armed(),
-            self.admission.clock_running,
             self.admission.wants_frame,
             self.area_deadline.is_some(),
             self.timers.get(),
             self.window_frames,
-            self.signal.counts().1,
-            self.signal.counts().0,
-            self.signal.raw_frames(),
+            self.signal.fact_wakes(),
             self.passes.get(),
             self.wakes[0].get(),
             self.wakes[1].get(),
@@ -167,10 +149,8 @@ impl Failure {
         *self = Self::default();
     }
 }
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent coalesced frame admission and source-lifetime facts"
-)]
+/// Paces a slide by the window's frames. Until they arrive, and whenever they
+/// stall, samples fall back to the display's refresh period.
 struct Admission {
     period: Duration,
     window_source: bool,
@@ -178,7 +158,6 @@ struct Admission {
     last_window: Option<Instant>,
     last_sample: Option<Instant>,
     wants_frame: bool,
-    clock_running: bool,
 }
 impl Admission {
     fn new() -> Self {
@@ -189,25 +168,23 @@ impl Admission {
             last_window: None,
             last_sample: None,
             wants_frame: false,
-            clock_running: false,
         }
     }
-    fn set_active(&mut self, active: bool, now: Instant, signal: &Signal) {
+    fn set_active(&mut self, active: bool, now: Instant) {
         self.wants_frame = active;
         if active {
             self.last_sample.get_or_insert(now);
         } else {
-            self.invalidate(signal);
+            self.invalidate();
             self.last_sample = None;
         }
     }
-    fn invalidate(&mut self, signal: &Signal) {
-        signal.invalidate_frames();
+    fn invalidate(&mut self) {
         self.pending_window = false;
         self.window_source = false;
         self.last_window = None;
         // Preserve the last sample across display changes so the active-only
-        // fallback still advances while replacement clocks have no frames.
+        // fallback still advances until window frames arrive.
     }
     fn window_frame(&mut self, now: Instant, signal: &Signal) {
         if !self.wants_frame {
@@ -216,36 +193,31 @@ impl Admission {
         if self.window_source {
             self.pending_window = true;
         } else {
-            // A source handoff never adds a second sample beside an auxiliary
-            // tick. The next actual window frame admits normal animation work.
+            // A source handoff never adds a second sample beside a fallback
+            // one. The next actual window frame admits normal animation work.
             self.window_source = true;
-            signal.invalidate_frames();
         }
         self.last_window = Some(now);
         signal.notify(crate::quake::observation::CHANGED);
     }
-    fn take_frame(&mut self, now: Instant, flags: u8, signal: &Signal) -> bool {
+    /// How long after the last sample the fallback samples by itself.
+    fn fallback_after(&self) -> Duration {
+        self.period * if self.window_source { 2 } else { 1 }
+    }
+    fn take_frame(&mut self, now: Instant) -> bool {
         if self.window_source
             && self
                 .last_window
                 .is_some_and(|last| now >= last + self.period * 2)
         {
             self.window_source = false;
-            signal.invalidate_frames();
         }
         let window = std::mem::take(&mut self.pending_window);
-        let native = !self.window_source && flags & FRAME != 0;
         let overdue = self.wants_frame
-            && self.last_sample.is_some_and(|last| {
-                now >= last
-                    + self.period
-                        * if self.clock_running || self.window_source {
-                            2
-                        } else {
-                            1
-                        }
-            });
-        window || native || overdue
+            && self
+                .last_sample
+                .is_some_and(|last| now >= last + self.fallback_after());
+        window || overdue
     }
 }
 #[expect(
@@ -261,15 +233,11 @@ fn needs_area_fallback(
 ) -> bool {
     observer_failed || (macos && visible && !regular && !fullscreen)
 }
-struct ClockRequest {
-    observer: native::Observer,
-    display: Option<Display>,
-    epoch: u64,
-}
+/// Arms the next wake. Returns `None` once the window is no longer a Quake one.
 fn arm(
     view: &mut WorkspaceView,
     cx: &mut Context<'_, WorkspaceView>,
-) -> Option<ClockRequest> {
+) -> Option<()> {
     let state = view.quake.as_mut()?;
     let now = Instant::now();
     let wants_frame = state.work.failure.retry_at.is_none()
@@ -286,10 +254,7 @@ fn arm(
             period.unwrap_or(Duration::from_millis(16));
         state.work.display = Some(state.display.id.clone());
     }
-    state
-        .work
-        .admission
-        .set_active(wants_frame, now, &state.work.signal);
+    state.work.admission.set_active(wants_frame, now);
     // AppKit exposes no dedicated visibleFrame notification. Keep only this
     // visible, non-fullscreen work-area safety sample; hidden owners resample
     // authoritatively on every summon and still observe topology/lease changes.
@@ -317,30 +282,18 @@ fn arm(
         deadline = Some(deadline.map_or(at, |deadline| deadline.min(at)));
     }
     if wants_frame {
-        let at = state.work.admission.last_sample.unwrap_or(now)
-            + state.work.admission.period
-                * if state.work.admission.clock_running
-                    || state.work.admission.window_source
-                {
-                    2
-                } else {
-                    1
-                };
+        let admission = &state.work.admission;
+        let at =
+            admission.last_sample.unwrap_or(now) + admission.fallback_after();
         deadline = Some(deadline.map_or(at, |deadline| deadline.min(at)));
     }
     state.work.wake.arm(deadline, cx);
-    let request = ClockRequest {
-        observer: state.work.observer.clone(),
-        display: (wants_frame && !state.work.admission.window_source)
-            .then(|| state.display.clone()),
-        epoch: state.work.signal.epoch(),
-    };
     view.frame_clock.animate(
         cx.entity().downgrade(),
         refresh::Animated::animation_schedule(view, now),
         cx,
     );
-    Some(request)
+    Some(())
 }
 pub(in crate::desktop) fn start(
     view: &mut WorkspaceView,
@@ -366,24 +319,16 @@ pub(in crate::desktop) fn start(
                 .update(cx, |_, window, cx| {
                     weak.update(cx, |view, cx| {
                         let effect = step(view, window, cx);
-                        arm(view, cx).map(|clock| (effect, clock))
+                        arm(view, cx).map(|()| effect)
                     })
                     .ok()
                     .flatten()
                 })
                 .ok()
                 .flatten();
-            let Some((effect, clock)) = result else {
+            let Some(effect) = result else {
                 break;
             };
-            let running = clock
-                .observer
-                .set_clock(clock.display.as_ref(), clock.epoch);
-            let _ = weak.update(cx, |view, _| {
-                if let Some(state) = &mut view.quake {
-                    state.work.clock_installed(running);
-                }
-            });
             if let Some(effect) = effect {
                 // Native effects execute outside GPUI window/entity borrows.
                 let result = effect.run();
@@ -475,19 +420,13 @@ mod tests {
     use super::*;
     #[test]
     fn resume_without_frames_reseeds_the_active_fallback() {
-        let (sender, _) = async_channel::bounded(1);
-        let signal = Signal::new(sender);
         let now = Instant::now();
         let mut admission = Admission::new();
-        admission.set_active(false, now, &signal);
+        admission.set_active(false, now);
         let resumed = now + Duration::from_secs(1);
-        admission.set_active(true, resumed, &signal);
-        assert!(!admission.take_frame(resumed, signal.take(), &signal));
-        assert!(admission.take_frame(
-            resumed + admission.period,
-            signal.take(),
-            &signal
-        ));
+        admission.set_active(true, resumed);
+        assert!(!admission.take_frame(resumed));
+        assert!(admission.take_frame(resumed + admission.period));
     }
     #[test]
     fn persistent_failure_has_bounded_recovery_reports_and_retry_deadline() {
@@ -521,21 +460,13 @@ mod tests {
     }
     #[test]
     fn display_invalidation_preserves_fallback_progress_without_frames() {
-        let (sender, _) = async_channel::bounded(1);
-        let signal = Signal::new(sender);
         let now = Instant::now();
         let mut admission = Admission::new();
         admission.wants_frame = true;
         admission.last_sample = Some(now);
-        let stale = signal.epoch();
-        admission.invalidate(&signal);
-        signal.frame(stale);
+        admission.invalidate();
         assert!(
-            admission.take_frame(
-                now + admission.period * 2,
-                signal.take(),
-                &signal
-            ),
+            admission.take_frame(now + admission.period * 2),
             "display invalidation must not erase fallback timing"
         );
     }
@@ -550,62 +481,37 @@ mod tests {
         assert!(needs_area_fallback(false, false, false, false, true));
     }
     #[test]
-    fn clock_handoff_rejects_stale_callbacks_and_coalesces_window_frames() {
+    fn window_handoff_adds_no_sample_and_coalesces_later_frames() {
         let (sender, _) = async_channel::bounded(1);
         let signal = Signal::new(sender);
-        signal.take();
         let mut admission = Admission::new();
         admission.wants_frame = true;
         let now = Instant::now();
         admission.last_sample = Some(now);
-        let native_epoch = signal.epoch();
-        signal.frame(native_epoch);
         admission.window_frame(now, &signal);
-        signal.frame(native_epoch);
-        assert!(!admission.take_frame(now, signal.take(), &signal));
+        assert!(!admission.take_frame(now));
         admission.window_frame(now + admission.period, &signal);
         admission.window_frame(now + admission.period, &signal);
-        assert!(admission.take_frame(
-            now + admission.period,
-            signal.take(),
-            &signal
-        ));
+        assert!(admission.take_frame(now + admission.period));
         admission.last_sample = Some(now + admission.period);
-        assert!(!admission.take_frame(
-            now + admission.period,
-            signal.take(),
-            &signal
-        ));
+        assert!(!admission.take_frame(now + admission.period));
     }
     #[test]
     fn stalled_frames_admit_refresh_derived_progress_and_idle_releases_admission()
      {
         let (sender, _) = async_channel::bounded(1);
         let signal = Signal::new(sender);
-        signal.take();
         let now = Instant::now();
         let mut admission = Admission::new();
         admission.period = Duration::from_micros(8333);
         admission.wants_frame = true;
         admission.last_sample = Some(now);
         admission.window_frame(now, &signal);
-        assert!(!admission.take_frame(
-            now + admission.period,
-            signal.take(),
-            &signal
-        ));
-        assert!(admission.take_frame(
-            now + admission.period * 2,
-            signal.take(),
-            &signal
-        ));
+        assert!(!admission.take_frame(now + admission.period));
+        assert!(admission.take_frame(now + admission.period * 2));
         assert!(!admission.window_source);
-        admission.set_active(false, now, &signal);
+        admission.set_active(false, now);
         admission.window_frame(now + admission.period * 3, &signal);
-        assert!(!admission.take_frame(
-            now + Duration::from_secs(1),
-            signal.take(),
-            &signal
-        ));
+        assert!(!admission.take_frame(now + Duration::from_secs(1)));
     }
 }

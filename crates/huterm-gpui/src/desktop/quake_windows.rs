@@ -970,7 +970,6 @@ fn step_transition(
         return None;
     }
     let platform = cx.global::<Desktop>().quake.platform.clone()?;
-    let epoch = state.work.signal.epoch();
     let flags = state.work.signal.take();
     let native = state.native.clone();
     let facts = (|| -> anyhow::Result<policy::Facts> {
@@ -1060,8 +1059,7 @@ fn step_transition(
             }
         }
     }
-    let flags = state.work.signal.current_flags(flags, epoch);
-    let frame = state.work.take_frame(now, flags);
+    let frame = state.work.take_frame(now);
     let revision = state.model.revision;
     let decision = state.model.decide(facts, now, frame);
     if revision != state.model.revision {

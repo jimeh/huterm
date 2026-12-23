@@ -1,4 +1,4 @@
-//! Main-thread notifications and an active-only target-screen display link.
+//! Main-thread `AppKit` notifications for a Quake window.
 use super::*;
 use crate::quake::observation::{CHANGED, DISPLAY, Signal};
 use objc::{declare::ClassDecl, runtime::Sel};
@@ -15,42 +15,16 @@ thread_local! {
 struct Inbox {
     native_transition: Cell<bool>,
     signal: Signal,
-    clock_epoch: Cell<u64>,
-    clock_link: Cell<usize>,
-}
-#[repr(C)]
-struct RateRange {
-    minimum: f32,
-    maximum: f32,
-    preferred: f32,
-}
-struct Clock {
-    link: Retained,
-    display: String,
-    epoch: u64,
-}
-impl Drop for Clock {
-    fn drop(&mut self) {
-        // SAFETY: Main-thread owned CADisplayLink; invalidation releases its target
-        // and run-loop registrations before the retained link is released.
-        unsafe {
-            let _: () = msg_send![self.link.0, invalidate];
-        }
-    }
 }
 #[derive(Clone)]
 pub(crate) struct Observer(Rc<Observation>);
 struct Observation {
     target: Retained,
     inbox: Rc<Inbox>,
-    clock: RefCell<Option<Clock>>,
     platform: Platform,
 }
 impl Drop for Observation {
     fn drop(&mut self) {
-        self.inbox.signal.invalidate_frames();
-        self.inbox.clock_link.set(0);
-        self.clock.borrow_mut().take();
         // SAFETY: Remove only this owned observer from both registration centers.
         unsafe {
             if let Ok(center) = center() {
@@ -83,8 +57,6 @@ impl Window {
             let inbox = Rc::new(Inbox {
                 native_transition: Cell::new(false),
                 signal,
-                clock_epoch: Cell::new(0),
-                clock_link: Cell::new(0),
             });
             OBSERVERS.with(|entries| {
                 entries
@@ -94,7 +66,6 @@ impl Window {
             let observer = Observer(Rc::new(Observation {
                 target: Retained(target),
                 inbox,
-                clock: RefCell::new(None),
                 platform: platform.clone(),
             }));
             let center = center()?;
@@ -224,60 +195,6 @@ impl Observer {
             Ok(screen)
         }
     }
-    pub fn set_clock(
-        &self,
-        display: Option<&Display>,
-        epoch: u64,
-    ) -> anyhow::Result<bool> {
-        if self.0.clock.borrow().as_ref().is_some_and(|clock| {
-            display.is_some_and(|display| clock.display == display.id)
-                && clock.epoch == epoch
-        }) {
-            return Ok(true);
-        }
-        self.0.inbox.clock_link.set(0);
-        self.0.clock.borrow_mut().take();
-        let Some(display) = display else {
-            return Ok(false);
-        };
-        let screen = self.screen(display)?;
-        // SAFETY: NSScreen display links are available on supported macOS 14+.
-        // The callback writes a generation-scoped signal, never native geometry.
-        unsafe {
-            let maximum: isize = msg_send![screen, maximumFramesPerSecond];
-            ensure!(maximum > 0, "target-screen refresh rate unavailable");
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "native refresh rate is a small positive integer"
-            )]
-            let maximum = maximum as f32;
-            let runloop: *mut Object =
-                msg_send![class("NSRunLoop")?, mainRunLoop];
-            let mode: *mut Object = msg_send![class("NSString")?, stringWithUTF8String:c"kCFRunLoopCommonModes".as_ptr()];
-            ensure!(
-                !runloop.is_null() && !mode.is_null(),
-                "display link run loop unavailable"
-            );
-            let link: *mut Object = msg_send![screen, displayLinkWithTarget:self.0.target.0 selector:sel!(frame:)];
-            ensure!(!link.is_null(), "target-screen display link unavailable");
-            let link = Retained::new(link);
-            let range = RateRange {
-                minimum: 1.0,
-                maximum,
-                preferred: maximum,
-            };
-            let _: () = msg_send![link.0, setPreferredFrameRateRange:range];
-            self.0.inbox.clock_epoch.set(epoch);
-            self.0.inbox.clock_link.set(link.0 as usize);
-            let _: () = msg_send![link.0, addToRunLoop:runloop forMode:mode];
-            *self.0.clock.borrow_mut() = Some(Clock {
-                link,
-                display: display.id.clone(),
-                epoch,
-            });
-            Ok(true)
-        }
-    }
 }
 pub(crate) fn work_area_changed() {
     OBSERVERS.with(|entries| {
@@ -340,14 +257,6 @@ extern "C" fn did_transition(object: &Object, _: Sel, _: *mut Object) {
         inbox.signal.notify(DISPLAY);
     });
 }
-extern "C" fn frame(object: &Object, _: Sel, link: *mut Object) {
-    with_inbox(object, |inbox| {
-        inbox.signal.raw_frame();
-        if inbox.clock_link.get() == link as usize {
-            inbox.signal.frame(inbox.clock_epoch.get());
-        }
-    });
-}
 fn observer_class() -> anyhow::Result<&'static Class> {
     static CLASS: OnceLock<Option<&'static Class>> = OnceLock::new();
     CLASS
@@ -364,7 +273,6 @@ fn observer_class() -> anyhow::Result<&'static Class> {
                     (sel!(displayChanged:), display_changed),
                     (sel!(willTransition:), will_transition),
                     (sel!(didTransition:), did_transition),
-                    (sel!(frame:), frame),
                 ] {
                     declaration.add_method(selector, callback);
                 }
