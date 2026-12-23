@@ -73,6 +73,12 @@ accesskit_consumer = "=0.38.0"
 # Real text-system registration tests use the same pinned native backends as GPUI.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 gpui_platform_apple = { version = "=0.3.0", default-features = false, features = ["font-kit"] }
+# What the vendored drawable mailbox uses, at GPUI's own versions, so its test
+# compiles that file directly.
+objc2 = "=0.6.5"
+objc2-metal = { version = "=0.3.2", default-features = false, features = ["MTLTexture"] }
+objc2-quartz-core = { version = "=0.3.2", default-features = false, features = ["CAMetalLayer", "objc2-core-foundation", "objc2-metal"] }
+parking_lot = "=0.12.5"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 gpui_renderer_wgpu = { version = "=0.3.0", default-features = false, features = ["font-kit"] }

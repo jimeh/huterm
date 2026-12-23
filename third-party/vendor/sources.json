@@ -51,6 +51,12 @@
           "name": "open-window-sync",
           "file": "patches/gpui/open-window-sync.patch",
           "description": "Make App::open_window_sync public, so an application can open a window and receive its handle within the current update, as GPUI did before window creation became asynchronous. open_window still spawns the same call."
+        },
+        {
+          "name": "draw-outcome",
+          "file": "patches/gpui/draw-outcome.patch",
+          "description": "Return a DrawOutcome from PlatformWindow::draw, so a platform window can defer presentation while it has no drawable. GPUI keeps the built scene pending, retries it on the next frame request without redrawing, and records the deferral in its frame journal. Backported from GPUI main.",
+          "upstream": "https://github.com/zed-industries/gpui/commit/373f140b5595b9aeec2cf37fa188b7d2f75092fd"
         }
       ]
     },
@@ -89,6 +95,12 @@
           "name": "bounded-notification-waits",
           "file": "patches/gpui_platform_linux/bounded-notification-waits.patch",
           "description": "Cap the system notifications that keep a thread and a session-bus connection waiting for the user's response. Past the cap, a notification is shown without waiting, so a program that keeps notifying cannot accumulate threads while a daemon retains its notifications."
+        },
+        {
+          "name": "draw-outcome",
+          "file": "patches/gpui_platform_linux/draw-outcome.patch",
+          "description": "Return DrawOutcome::Presented from the X11, Wayland, and headless windows, as the core draw-outcome patch's trait requires. Behavior is unchanged. Backported from GPUI main.",
+          "upstream": "https://github.com/zed-industries/gpui/commit/373f140b5595b9aeec2cf37fa188b7d2f75092fd"
         }
       ]
     },
@@ -119,14 +131,15 @@
           "description": "Preserve native layout, raw Shift, and US physical key identity for terminal keyboard encoding without changing Keystroke binding equality."
         },
         {
-          "name": "cv-display-link",
-          "file": "patches/gpui_platform_macos/cv-display-link.patch",
-          "description": "Pace every window with the shared CVDisplayLink registry instead of its view's CADisplayLink, and leave the registry after 30 idle ticks until the next frame request. A view link that AppKit recreates while a Quake window shows or hides can stay unpaused with a frame pending and never fire, so the window draws nothing."
-        },
-        {
           "name": "accessibility-view-adapter",
           "file": "patches/gpui_platform_macos/accessibility-view-adapter.patch",
           "description": "Attach the AccessKit adapter to GPUI's own view rather than the window's content view. GPUIView is a subview of the content view and the first responder, and AppKit resolves the application's focused element from the first responder, so an adapter on the content view left AX clients with the window instead of the focused node."
+        },
+        {
+          "name": "off-main-drawable",
+          "file": "patches/gpui_platform_macos/off-main-drawable.patch",
+          "description": "Acquire the next Metal drawable on a dedicated thread while GPUI wants another frame, and defer presentation when none is ready, so nextDrawable does not block the main thread with display sync on. Backported from GPUI main; the worker's thread priority is set here because gpui_scheduler 0.3.0 cannot.",
+          "upstream": "https://github.com/zed-industries/gpui/commit/9fa0bf8e81b0827ad23a469ff7a0d78758b3f600"
         }
       ]
     },
@@ -147,9 +160,10 @@
           "description": "Load Symbols Nerd Font, which has no 'm' glyph, as a primary font: add it to the icon-font exception that already admits Segoe Fluent Icons. Huterm draws Nerd Font icons from that face and never measures it by its 'm'."
         },
         {
-          "name": "no-display-sync",
-          "file": "patches/gpui_platform_apple/no-display-sync.patch",
-          "description": "Turn off the macOS Metal layer's display sync so a presented drawable does not wait for vsync. Under cv-display-link's CVDisplayLink pacing, nextDrawable otherwise blocks the main thread for up to a frame while presented drawables wait, which delays scroll snapshot replies. Composited windows do not tear; direct-to-display presentation in native fullscreen may."
+          "name": "draw-with-drawable",
+          "file": "patches/gpui_platform_apple/draw-with-drawable.patch",
+          "description": "Let the Metal renderer draw into a drawable acquired in advance, for the macOS off-main-drawable patch. Backported from GPUI main.",
+          "upstream": "https://github.com/zed-industries/gpui/commit/9fa0bf8e81b0827ad23a469ff7a0d78758b3f600"
         }
       ]
     },

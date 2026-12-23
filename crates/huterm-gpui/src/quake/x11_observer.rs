@@ -297,18 +297,6 @@ impl Observer {
     pub fn failed(&self) -> bool {
         observer_failed(self.0.hub.as_deref())
     }
-    #[expect(
-        clippy::unused_self,
-        clippy::unnecessary_wraps,
-        reason = "shared platform clock contract; X11 uses GPUI frames and paced fallback"
-    )]
-    pub fn set_clock(
-        &self,
-        _: Option<&Display>,
-        _: u64,
-    ) -> anyhow::Result<bool> {
-        Ok(false)
-    }
     pub fn refresh_period(&self, display: &Display) -> Option<Duration> {
         self.period(display).ok().flatten()
     }

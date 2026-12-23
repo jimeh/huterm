@@ -235,9 +235,8 @@ impl TerminalRenderer {
     }
 
     /// Whether stats collection wants a frame on every display tick. Output
-    /// latency measurements must not: on a real display, continuous drawing
-    /// keeps the main thread in Metal present until vsync, which delays the
-    /// activity wake and paces every snapshot to the frame.
+    /// latency measurements must not: continuous drawing paces every snapshot
+    /// to the display's frames.
     pub(super) fn requests_continuous_frames(&self) -> bool {
         self.stats
             .as_ref()

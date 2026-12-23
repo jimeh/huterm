@@ -175,14 +175,13 @@ export async function readQuakeTrace(file: string): Promise<QuakeObservation[]> 
 }
 
 export type IdleWork = {
-  timers: number; frames: number; rawFrames: number; facts: number;
+  timers: number; frames: number; facts: number;
   nativeWakes: number; passes: number; viewWakes: number; internalWakes: number;
 };
 
 export function idleWorkSettled(state: Record<string, string>): boolean {
   return state.stage === "Idle" && state.quake_policy_deadline === "false" &&
-    state.quake_clock === "false" && state.quake_frame_demand === "false" &&
-    state.quake_pending === "false" &&
+    state.quake_frame_demand === "false" && state.quake_pending === "false" &&
     (state.quake_timer === "false" || state.work_area_fallback === "true");
 }
 
@@ -191,12 +190,12 @@ export function assertIdleWork(work: IdleWork, timerBudget: number): void {
   for (const [name, value] of Object.entries(work)) {
     if (!Number.isSafeInteger(value) || value < 0) throw new Error(`invalid idle counter ${name}: ${value}`);
   }
-  if (work.timers > timerBudget || work.frames !== 0 || work.rawFrames > 1) {
+  if (work.timers > timerBudget || work.frames !== 0) {
     throw new Error(`idle periodic work: ${JSON.stringify(work)}`);
   }
   const external = work.facts + work.nativeWakes + work.timers;
   // The channel holds one wake. Allow a small fixed tail of already deferred
-  // view/effect notifications plus one queued native clock callback. View
+  // view/effect notifications plus one queued native callback. View
   // notifications are never credited as external evidence for further passes.
   if (work.internalWakes > 4 || work.passes > external + 4 || work.viewWakes > external * 2 + 4) {
     throw new Error(`idle reconciliation feedback: ${JSON.stringify(work)}`);

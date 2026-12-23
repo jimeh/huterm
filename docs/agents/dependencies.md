@@ -255,19 +255,13 @@ macOS and Linux populate it before normalization. Drop them when a reviewed
 release supplies equivalent native identity. The vendor README records the
 platform derivation and required input-smoke checks.
 
-The `gpui_platform_macos` `cv-display-link` patch paces every window with
-`CVDisplayLink`, because GPUI's view `CADisplayLink` can stop firing while a
-quake window shows or hides. It also adds demand pausing with a 30-tick grace
-period, which GPUI's `CVDisplayLink` source lacks. Apple deprecated
-`CVDisplayLink` in macOS 15, so the view link is the long-term source: drop
-the patch when a reviewed release passes `smoke:macos-quake` on real hardware
-and CI's macOS smokes with it, and keep `bench:idle`, `bench:scroll`, and
-`bench:output-latency` within `main`'s range. The `gpui_platform_apple`
-`no-display-sync` patch turns off the Metal layer's display sync, because
-`nextDrawable` otherwise blocks the main thread for up to a frame under
-`CVDisplayLink` pacing; drop it together with `cv-display-link`, or when a
-release keeps `bench:scroll` within budget with display sync on.
-[Window presentation](window-presentation.md) records the evidence.
+The two `draw-outcome` patches, `gpui_platform_macos`'s `off-main-drawable`, and
+`gpui_platform_apple`'s `draw-with-drawable` backport two upstream changes that
+acquire Metal drawables off the main thread. Drop them together when a GPUI
+release includes both. Before moving to such a release, run
+`smoke:macos-quake`, `bench:idle`, `bench:scroll`, and `bench:output-latency` on
+real hardware, and confirm that the release keeps Metal display sync on.
+[Window presentation](window-presentation.md#macos-frame-pacing) explains why.
 
 The `gpui_platform_apple` and `gpui_renderer_wgpu` `nerd-font-symbols` patches
 let the bundled Symbols Nerd Font load as a primary font. Both text systems skip

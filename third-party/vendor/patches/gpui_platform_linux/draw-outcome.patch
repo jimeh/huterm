@@ -1,0 +1,85 @@
+diff --git a/src/linux/headless/window.rs b/src/linux/headless/window.rs
+index add390f1b6de5030c97b5e41bbb5bcc98cc7e63a..6d08a4e2e9927d9cea6d72a64d3a7c2c1a323c37 100644
+--- a/src/linux/headless/window.rs
++++ b/src/linux/headless/window.rs
+@@ -190,7 +190,9 @@ impl PlatformWindow for HeadlessWindow {
+ 
+     fn on_appearance_changed(&self, _callback: Box<dyn FnMut()>) {}
+ 
+-    fn draw(&self, _scene: &Scene) {}
++    fn draw(&self, _scene: &Scene) -> gpui::DrawOutcome {
++        gpui::DrawOutcome::Presented
++    }
+ 
+     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+         Arc::new(HeadlessAtlas::default())
+diff --git a/src/linux/wayland/window.rs b/src/linux/wayland/window.rs
+index 849c63b6c989506265f6cbc9618162b6290f3d93..f798321af1a174d3fe9d6feb008a1ca310c5db76 100644
+--- a/src/linux/wayland/window.rs
++++ b/src/linux/wayland/window.rs
+@@ -2065,11 +2065,11 @@ impl PlatformWindow for WaylandWindow {
+         self.0.callbacks.borrow_mut().button_layout_changed = Some(callback);
+     }
+ 
+-    fn draw(&self, scene: &Scene) {
++    fn draw(&self, scene: &Scene) -> gpui::DrawOutcome {
+         let mut state = self.borrow_mut();
+         let state = &mut *state;
+         let Some(renderer) = &mut state.renderer else {
+-            return;
++            return gpui::DrawOutcome::Presented;
+         };
+ 
+         if renderer.device_lost() {
+@@ -2091,7 +2091,7 @@ impl PlatformWindow for WaylandWindow {
+             }
+ 
+             state.redraw_requested = true;
+-            return;
++            return gpui::DrawOutcome::Presented;
+         }
+ 
+         // Surface state changed during this GPUI tick is included in this presentation.
+@@ -2111,6 +2111,7 @@ impl PlatformWindow for WaylandWindow {
+         if renderer.needs_redraw() {
+             state.redraw_requested = true;
+         }
++        gpui::DrawOutcome::Presented
+     }
+ 
+     fn schedule_frame(&self) {
+diff --git a/src/linux/x11/window.rs b/src/linux/x11/window.rs
+index 8a1a356f7ed82b6c53fe37ae807e93b62a68070b..dd7fb1128b45c13ed37ec35da6a340d19050c51b 100644
+--- a/src/linux/x11/window.rs
++++ b/src/linux/x11/window.rs
+@@ -1778,11 +1778,11 @@ impl PlatformWindow for X11Window {
+         self.0.callbacks.borrow_mut().button_layout_changed = Some(callback);
+     }
+ 
+-    fn draw(&self, scene: &Scene) {
++    fn draw(&self, scene: &Scene) -> gpui::DrawOutcome {
+         let mut inner = self.0.state.borrow_mut();
+         let inner = &mut *inner;
+         let Some(renderer) = &mut inner.renderer else {
+-            return;
++            return gpui::DrawOutcome::Presented;
+         };
+ 
+         if renderer.device_lost() {
+@@ -1802,7 +1802,7 @@ impl PlatformWindow for X11Window {
+             }
+ 
+             inner.force_render_after_recovery = true;
+-            return;
++            return gpui::DrawOutcome::Presented;
+         }
+ 
+         renderer.draw(scene);
+@@ -1810,6 +1810,7 @@ impl PlatformWindow for X11Window {
+         if renderer.needs_redraw() {
+             inner.force_render_after_recovery = true;
+         }
++        gpui::DrawOutcome::Presented
+     }
+ 
+     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
