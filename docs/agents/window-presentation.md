@@ -278,8 +278,9 @@ true: raw Return still reaches the shell, but printable text is lost. Release
 the retained view with the window in deferred native cleanup.
 
 AppKit returns no NSScreen for a fully offscreen window during quake slides.
-GPUI display-link and maximization getters must handle nil; screen and occlusion
-callbacks restart the display link when the window returns.
+GPUI display-link and maximization getters must handle nil. The occlusion
+callback rebuilds the view's display link when the window becomes visible again;
+the screen callback only updates the scale and reports the display change.
 
 Reassert macOS quake geometry during settling after changing presentation options.
 AppKit can move the frame after its initial write. Keep X11 fullscreen geometry
@@ -389,8 +390,9 @@ a macOS kernel panic (`AMCC0 DCS`) that froze every display and rebooted the Mac
 when a quake window opened with two external 4K displays. Other projects'
 reports tie the same panic to unsynchronized presents on external displays, and
 turning sync back on stopped it for them. The cause was not reproduced on
-purpose here. `scripts/policy-alignment.test.ts` rejects source that turns sync
-off, and `gpui_drawable_request` checks the layer GPUI creates.
+purpose here. Sync is on by default: `scripts/policy-alignment.test.ts` rejects
+source that sets it at all, and `gpui_drawable_request` checks the layer GPUI
+creates.
 
 With sync on, `nextDrawable` can block for a frame or more, so a vendored
 backport acquires drawables on a worker thread; see

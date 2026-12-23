@@ -121,10 +121,10 @@ terminal's earliest unseen invalidation to its snapshot reaching the view, which
 includes the wait for the window refresh pump. `painted_us` extends that delay
 to the end of the paint that shows the snapshot.
 
-`HUTERM_RENDER_STATS=1` requests a frame on every display tick. On a real
-display that keeps the main thread in Metal present until vsync, so the
-activity wake and every snapshot wait for the frame: on macOS it reported an
-`echo` applied median of 12.7 ms where an ordinary session applies in 126 µs.
+`HUTERM_RENDER_STATS=1` requests a frame on every display tick, which paces
+every snapshot to the display's frames. When GPUI still waited for drawables on
+the main thread, it reported an `echo` applied median of 12.7 ms on macOS where
+an ordinary session applies in 126 µs.
 `HUTERM_RENDER_STATS=events` records the same counters while painting only when
 the application invalidates. Use it for latency; the rolling per-frame counters
 then print only while output keeps arriving.
