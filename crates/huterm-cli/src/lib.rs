@@ -95,7 +95,6 @@ fn wrapper(name: &OsString) -> Option<fn(&[OsString]) -> anyhow::Error> {
 }
 
 /// Runs the command line for `args`, whose first item is the program name.
-#[must_use]
 pub fn run<I, T>(args: I) -> ExitCode
 where
     I: IntoIterator<Item = T>,

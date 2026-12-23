@@ -136,8 +136,7 @@ impl Scratch {
                 .map(|part| OsString::from_vec(part.to_vec()))
                 .collect::<Vec<_>>()
                 .split_last()
-                .map(|(_, arguments)| arguments.to_vec())
-                .unwrap_or_default(),
+                .map_or_default(|(_, arguments)| arguments.to_vec()),
         )
     }
 

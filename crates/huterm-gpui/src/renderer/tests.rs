@@ -1137,3 +1137,48 @@ fn paint_fills_a_line_selection_to_the_edge_and_bounds_a_cell_selection(
     assert_eq!(selection_width(Some(SelectionUnit::Word)), cell);
     assert_eq!(selection_width(Some(SelectionUnit::Line)), 4.0 * cell);
 }
+
+#[test]
+fn builtin_paths_rebuild_when_their_row_paints_elsewhere() {
+    let metrics = GridMetrics::from_measurements(
+        px(14.0),
+        px(8.0),
+        px(12.0),
+        px(-3.0),
+        1.0,
+    );
+    let glyphs = [PreparedGlyph {
+        column: 2,
+        wide: false,
+        content: GlyphContent::Builtin(Arc::new(builtin::Geometry::new(
+            '╭', metrics, 1,
+        ))),
+        color: Hsla::default(),
+    }];
+    let grid = point(px(10.0), px(20.0));
+    let drawn_in_row = |paths: &BuiltinPaths, row| {
+        let cell = Bounds::new(
+            cell_origin(grid, 2, row, metrics),
+            size(metrics.cell_width, metrics.cell_height),
+        );
+        paths.paths.iter().flatten().any(|path| {
+            gpui::PaintedPath::new(
+                path.clone(),
+                1.0,
+                gpui::ContentMask { bounds: cell },
+                Hsla::default().into(),
+            )
+            .tile_count()
+                > 0
+        })
+    };
+
+    let mut paths = BuiltinPaths::default();
+    paths.build_at(&glyphs, grid, 0, metrics);
+    assert!(drawn_in_row(&paths, 0));
+    assert!(!drawn_in_row(&paths, 3));
+
+    paths.build_at(&glyphs, grid, 3, metrics);
+    assert!(drawn_in_row(&paths, 3), "paths follow the row");
+    assert!(!drawn_in_row(&paths, 0), "no paths stay at the old origin");
+}

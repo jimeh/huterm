@@ -107,7 +107,7 @@ pub(super) fn open(cx: &mut App) {
         size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
         cx,
     );
-    let opened = cx.open_window(
+    let opened = cx.open_window_sync(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             // On macOS the sidebar and the section header fill the title
@@ -2416,8 +2416,7 @@ impl SettingsView {
                 let highlight = list
                     .read(cx)
                     .highlighted()
-                    .map(|option| option.label.to_string())
-                    .unwrap_or_default();
+                    .map_or_default(|option| option.label.to_string());
                 (name, highlight)
             },
         )
@@ -3622,8 +3621,7 @@ impl SettingsView {
     pub(super) fn notice_text(&self) -> String {
         self.status
             .notice()
-            .map(|notice| notice.messages.join("\n"))
-            .unwrap_or_default()
+            .map_or_default(|notice| notice.messages.join("\n"))
     }
 
     pub(super) fn read_only(&self) -> bool {
@@ -3699,8 +3697,7 @@ impl SettingsView {
     pub(super) fn field_value(&self, path: &str, cx: &App) -> String {
         self.fields
             .get(path)
-            .map(|field| field.read(cx).text().to_owned())
-            .unwrap_or_default()
+            .map_or_default(|field| field.read(cx).text().to_owned())
     }
 
     /// Saves the field as Enter does.
@@ -3875,8 +3872,7 @@ impl SettingsView {
         self.keys
             .fields
             .get(key)
-            .map(|field| field.read(cx).text().to_owned())
-            .unwrap_or_default()
+            .map_or_default(|field| field.read(cx).text().to_owned())
     }
 
     /// The strokes recorded so far, while recording.

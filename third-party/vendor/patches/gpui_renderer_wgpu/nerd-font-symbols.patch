@@ -1,0 +1,13 @@
+diff --git a/src/cosmic_text_system.rs b/src/cosmic_text_system.rs
+index cbd64756664f1a283c73011b310d0a8082be33e1..dc0df52184a81fc4270e560df12a836caffc7968 100644
+--- a/src/cosmic_text_system.rs
++++ b/src/cosmic_text_system.rs
+@@ -415,6 +415,8 @@ impl CosmicTextSystemState {
+             let allowed_bad_font_names = [
+                 "SegoeFluentIcons", // NOTE: Segoe fluent icons postscript name is inconsistent
+                 "Segoe Fluent Icons",
++                // Huterm draws Nerd Font icons from this face and never measures it by 'm'.
++                "SymbolsNF",
+             ];
+ 
+             // This only decides whether a face can be a primary font. The

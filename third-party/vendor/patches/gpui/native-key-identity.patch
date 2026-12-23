@@ -1,0 +1,168 @@
+diff --git a/src/app.rs b/src/app.rs
+index 3cae49d69236ae166f3b196be532590c534725df..afe7e6917c2675012b8b88dccb25d60b1efcd868 100644
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -3874,6 +3874,8 @@ pub enum InputPreference {
+ /// A keystroke event, and potentially the associated action
+ #[derive(Debug)]
+ pub struct KeystrokeEvent {
++    /// Native key identity supplied to interceptors, absent for observers.
++    pub key_identity: Option<crate::KeyIdentity>,
+     /// The keystroke that occurred
+     pub keystroke: Keystroke,
+ 
+diff --git a/src/elements/div.rs b/src/elements/div.rs
+index 7d67693d128285165dba673c886d3674cf29dcd1..9e3f802197bdd1f8ec1e835321cf3c888dd97cc5 100644
+--- a/src/elements/div.rs
++++ b/src/elements/div.rs
+@@ -5696,6 +5696,7 @@ mod tests {
+         cx.update_window(window, |_, window, cx| {
+             window.dispatch_event(
+                 KeyDownEvent {
++                    key_identity: None,
+                     keystroke,
+                     is_held: false,
+                     prefer_character_input: false,
+diff --git a/src/gpui.rs b/src/gpui.rs
+index 012d6a1d0aa98b6cb2cccf22329257b7bc92afce..48fdcbbef1c55cd4963acdbadde20d8170ccbc42 100644
+--- a/src/gpui.rs
++++ b/src/gpui.rs
+@@ -41,6 +41,8 @@ mod global;
+ mod input;
+ mod inspector;
+ mod interactive;
++mod key_identity;
++pub use key_identity::native_key_identity;
+ mod key_dispatch;
+ mod keymap;
+ mod path_builder;
+diff --git a/src/interactive.rs b/src/interactive.rs
+index 054c0a605c24ecc1df47169643dd053af4247966..a41b326555d23e4e716d285cd59aafc70e488957 100644
+--- a/src/interactive.rs
++++ b/src/interactive.rs
+@@ -20,9 +20,24 @@ pub trait MouseEvent: InputEvent {}
+ /// A gesture event from the platform.
+ pub trait GestureEvent: InputEvent {}
+ 
++/// Native layout identity before shortcut normalization. Keystroke equality is unchanged.
++#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
++pub struct KeyIdentity {
++    /// Unshifted printable character on the active layout.
++    pub unshifted: Option<char>,
++    /// Shifted printable character on the active layout.
++    pub shifted: Option<char>,
++    /// Shift as physically held, including on punctuation.
++    pub shift: bool,
++    /// Physical key's ANSI US-layout character.
++    pub base_layout: Option<char>,
++}
++
+ /// The key down event equivalent for the platform.
+ #[derive(Clone, Debug, Eq, PartialEq)]
+ pub struct KeyDownEvent {
++    /// Native identity, absent for synthetic events and chord replay.
++    pub key_identity: Option<KeyIdentity>,
+     /// The keystroke that was generated.
+     pub keystroke: Keystroke,
+ 
+diff --git a/src/key_dispatch.rs b/src/key_dispatch.rs
+index 6120791e97fc8fc5330b8c91557ebf4f26fb81a0..30163de910866188d3dce3cd6d1ec028a270beb9 100644
+--- a/src/key_dispatch.rs
++++ b/src/key_dispatch.rs
+@@ -939,6 +939,7 @@ mod tests {
+         cx.update(|window, cx| {
+             window.dispatch_event(
+                 PlatformInput::KeyDown(KeyDownEvent {
++                    key_identity: None,
+                     keystroke: Keystroke {
+                         key_char: Some("ą".into()),
+                         ..Keystroke::parse("ctrl-alt-a").expect("valid keystroke")
+diff --git a/src/key_identity.rs b/src/key_identity.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf5a907a948234ed2db27c086c9c2c8242b136b3
+--- /dev/null
++++ b/src/key_identity.rs
+@@ -0,0 +1,11 @@
++use crate::KeyIdentity;
++
++/// Builds native identity from layout characters without retaining control/function codes.
++pub fn native_key_identity(unshifted: &str, shifted: &str, shift: bool, base_layout: Option<char>) -> KeyIdentity {
++    fn printable(text: &str) -> Option<char> {
++        let mut chars = text.chars();
++        let ch = chars.next()?;
++        (chars.next().is_none() && !ch.is_control() && !(0xf700..=0xf8ff).contains(&u32::from(ch))).then_some(ch)
++    }
++    KeyIdentity { unshifted: printable(unshifted), shifted: printable(shifted), shift, base_layout }
++}
+diff --git a/src/window.rs b/src/window.rs
+index 028c48f206b6e8dbc7d4666a2ad193142221ff45..0382d52a0a3a315a9a0de21a45d3a736b8aea8d9 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -3236,6 +3236,7 @@ impl Window {
+                     keystroke: keystroke.clone(),
+                     input_preference,
+                     is_held: false,
++                    key_identity: None,
+                     action: action.map(|action| action.boxed_clone()),
+                     context_stack: context_stack.clone(),
+                 },
+@@ -3250,6 +3251,7 @@ impl Window {
+         keystroke: &Keystroke,
+         input_preference: InputPreference,
+         is_held: bool,
++        key_identity: Option<crate::KeyIdentity>,
+         context_stack: Vec<KeyContext>,
+         cx: &mut App,
+     ) {
+@@ -3259,6 +3261,7 @@ impl Window {
+                     keystroke: keystroke.clone(),
+                     input_preference,
+                     is_held,
++                    key_identity,
+                     action: None,
+                     context_stack: context_stack.clone(),
+                 },
+@@ -6569,6 +6572,7 @@ impl Window {
+         let keystroke = keystroke.with_simulated_ime();
+         let result = self.dispatch_event(
+             PlatformInput::KeyDown(KeyDownEvent {
++                key_identity: None,
+                 keystroke: keystroke.clone(),
+                 is_held: false,
+                 prefer_character_input: false,
+@@ -7116,6 +7120,7 @@ impl Window {
+             &keystroke,
+             input_preference,
+             is_held,
++            event.downcast_ref::<KeyDownEvent>().and_then(|event| event.key_identity),
+             self.context_stack(),
+             cx,
+         );
+@@ -7478,6 +7483,7 @@ impl Window {
+ 
+         'replay: for replay in replays {
+             let event = KeyDownEvent {
++                key_identity: None,
+                 keystroke: replay.keystroke.clone(),
+                 is_held: false,
+                 prefer_character_input: true,
+@@ -10556,6 +10562,7 @@ mod tests {
+             window.draw(cx).clear(cx);
+             window.dispatch_event(
+                 PlatformInput::KeyDown(KeyDownEvent {
++                    key_identity: None,
+                     keystroke: Keystroke::parse("down").expect("valid keystroke"),
+                     is_held: false,
+                     prefer_character_input: false,
+diff --git a/src/window/native_view.rs b/src/window/native_view.rs
+index f6352bb85ea4ac98cfe49a7c5c6dee0c8fa63794..649386038a991bc19a5ea45471177c439f4a65a2 100644
+--- a/src/window/native_view.rs
++++ b/src/window/native_view.rs
+@@ -483,6 +483,7 @@ mod tests {
+             keystroke: Keystroke::parse(keystroke).unwrap(),
+             is_held: false,
+             prefer_character_input: false,
++            key_identity: None,
+         };
+         let actions = |cx: &mut TestAppContext| {
+             window

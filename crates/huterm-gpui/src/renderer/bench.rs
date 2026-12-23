@@ -143,7 +143,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
             (metrics.cell_width + px(1.0)) * f32::from(COLUMNS),
             (metrics.cell_height + px(1.0)) * f32::from(ROWS),
         );
-        cx.open_window(
+        cx.open_window_sync(
             WindowOptions {
                 display_id,
                 window_background: paint_options.appearance,

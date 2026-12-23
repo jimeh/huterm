@@ -280,9 +280,8 @@ pub(crate) fn empty_step(
     if let Some(default) = default.and_then(as_number) {
         return EmptyStep::From(default);
     }
-    let (min, max) = bounds(setting)
-        .map(|(min, max, ..)| (min, max))
-        .unwrap_or_default();
+    let (min, max) =
+        bounds(setting).map_or_default(|(min, max, ..)| (min, max));
     EmptyStep::To(min.or(max).unwrap_or(0.0))
 }
 

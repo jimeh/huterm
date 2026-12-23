@@ -415,8 +415,7 @@ impl Client {
     pub fn known_tabs(&self) -> Vec<u64> {
         self.hierarchy
             .as_ref()
-            .map(|h| h.tabs.iter().map(|t| t.id).collect())
-            .unwrap_or_default()
+            .map_or_default(|h| h.tabs.iter().map(|t| t.id).collect())
     }
 
     /// The client's view of a tab, if it has one.

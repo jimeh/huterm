@@ -721,15 +721,14 @@ impl Server {
                     let text: String = self
                         .terminals
                         .get(&remote.tab)
-                        .map(|terminal| {
+                        .map_or_default(|terminal| {
                             terminal
                                 .snapshot
                                 .rows
                                 .iter()
                                 .flat_map(|row| row.iter().map(|cell| cell.ch))
                                 .collect()
-                        })
-                        .unwrap_or_default();
+                        });
                     let mut text = text.repeat(4);
                     let mut end = profile.selection_payload.min(text.len());
                     while !text.is_char_boundary(end) {

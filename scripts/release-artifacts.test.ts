@@ -144,8 +144,8 @@ test("SPDX augmentation unions architecture metadata and records pinned native p
     packages: [
       cargoPackage("huterm", "0.4.0"),
       cargoPackage("huterm-cli", "0.4.0"),
-      cargoPackage("gpui-pre", "0.3.11"),
-      cargoPackage("gpui-pre-macos", "0.3.11"),
+      cargoPackage("gpui", "0.3.0"),
+      cargoPackage("gpui_platform_macos", "0.3.0"),
     ],
     documentDescribes: ["SPDXRef-huterm"],
   };
@@ -156,26 +156,26 @@ test("SPDX augmentation unions architecture metadata and records pinned native p
   });
   const packages = result.packages as Record<string, unknown>[];
   const described = result.documentDescribes as string[];
-  for (const name of ["gpui-pre", "gpui-pre-macos"]) {
+  for (const name of ["gpui", "gpui_platform_macos"]) {
     const retained = packages.find(pkg => pkg.name === name)!;
     expect(described).toContain(retained.SPDXID as string);
-    expect(described).not.toContain(`SPDXRef-Package-${name}`);
+    expect(described).not.toContain(`SPDXRef-Package-${name.replaceAll("_", "-")}`);
   }
   expect(() => validateRuntimeSpdx(result, "0.4.0")).not.toThrow();
   expect(() => validateRuntimeSpdx({ ...result, packages: packages.filter(pkg => pkg.name !== "huterm-cli") }, "0.4.0")).toThrow("huterm-cli@0.4.0");
   expect(packages.find(pkg => pkg.name === "anyhow")?.annotations).toEqual([expect.objectContaining({ comment: "Recovered from cargo-auditable metadata in arm64 and x86_64 Mach-O slices." })]);
   expect(packages.find(pkg => pkg.name === "arm-only")?.annotations).toEqual([expect.objectContaining({ comment: expect.stringContaining("arm64") })]);
-  expect(packages.find(pkg => pkg.name === "gpui-pre")?.sourceInfo).toContain("Locally patched runtime crate");
+  expect(packages.find(pkg => pkg.name === "gpui")?.sourceInfo).toContain("Locally patched runtime crate");
   // The Linux backend is vendored but absent from the macOS binaries.
-  expect(packages.some(pkg => pkg.name === "gpui-pre-linux")).toBe(false);
-  expect(described).not.toContain("SPDXRef-Package-gpui-pre-linux");
+  expect(packages.some(pkg => pkg.name === "gpui_platform_linux")).toBe(false);
+  expect(described).not.toContain("SPDXRef-Package-gpui-platform-linux");
   expect(packages.find(pkg => pkg.name === "ghostty")?.versionInfo).toBe("83fb95624b0439ee660c2679b43b38c8b63769cd");
   for (const name of ["Sparkle", "ghostty", "uucode", "highway", "wuffs"]) {
     expect(packages.some(pkg => pkg.name === name)).toBe(true);
   }
   // Evidence from a superseded GPUI snapshot must not satisfy the pin.
-  packages.find(pkg => pkg.name === "gpui-pre")!.versionInfo = "0.3.10";
-  expect(() => validateRuntimeSpdx(result, "0.4.0")).toThrow("SBOM lacks required runtime component gpui-pre@0.3.11");
+  packages.find(pkg => pkg.name === "gpui")!.versionInfo = "0.2.2";
+  expect(() => validateRuntimeSpdx(result, "0.4.0")).toThrow("SBOM lacks required runtime component gpui@0.3.0");
 });
 
 test("SPDX augmentation preserves packages without optional version metadata", async () => {
@@ -201,8 +201,8 @@ test("SPDX augmentation preserves packages without optional version metadata", a
     packages: [
       cargoPackage("huterm", "0.4.0"),
       cargoPackage("huterm-cli", "0.4.0"),
-      cargoPackage("gpui-pre", "0.3.11"),
-      cargoPackage("gpui-pre-macos", "0.3.11"),
+      cargoPackage("gpui", "0.3.0"),
+      cargoPackage("gpui_platform_macos", "0.3.0"),
       unversioned,
       blankVersion,
     ],
@@ -245,7 +245,7 @@ test("Ghostty SPDX source names the reviewed native patches", async () => {
     spdxVersion: "SPDX-2.3",
     creationInfo: { created: "2026-09-10T00:00:00Z", creators: ["Tool: Syft"] },
     packages: [cargoPackage("huterm", "0.4.0"),
-      cargoPackage("huterm-cli", "0.4.0"), cargoPackage("gpui-pre", "0.3.11"), cargoPackage("gpui-pre-macos", "0.3.11")],
+      cargoPackage("huterm-cli", "0.4.0"), cargoPackage("gpui", "0.3.0"), cargoPackage("gpui_platform_macos", "0.3.0")],
     documentDescribes: ["SPDXRef-huterm"],
   }, {
     arm64: { packages: [] },

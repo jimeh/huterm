@@ -768,8 +768,7 @@ impl SettingsView {
     /// What a deletion shows until it lands: the layout gone.
     pub(super) fn layout_delete_outcome(&self, name: &str) -> Outcome {
         template_setting(self.model, &template_path(name))
-            .map(|setting| vec![(setting.path.as_str(), None)])
-            .unwrap_or_default()
+            .map_or_default(|setting| vec![(setting.path.as_str(), None)])
     }
 
     /// Forgets what is left of the user layouts the file no longer has,
@@ -1489,8 +1488,7 @@ impl SettingsView {
     ) -> std::ops::Range<usize> {
         self.fields
             .get(path)
-            .map(|field| field.read(cx).selection())
-            .unwrap_or_default()
+            .map_or_default(|field| field.read(cx).selection())
     }
 
     /// The message under the template field of the user layout `name`.

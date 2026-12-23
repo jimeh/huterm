@@ -1783,8 +1783,7 @@ impl CommandPalette {
             ),
         };
         let list = self.list.as_ref().map(|list| list.read(cx));
-        let (offset, bounds) =
-            list.map(Command::scroll_position).unwrap_or_default();
+        let (offset, bounds) = list.map_or_default(Command::scroll_position);
         let scroll_offset = f32::from(offset);
         let (scrollbar_x, scrollbar_thumb_y) = list
             .and_then(|list| list.scrollbar().geometry())

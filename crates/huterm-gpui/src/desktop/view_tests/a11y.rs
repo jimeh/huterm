@@ -33,15 +33,12 @@ fn terminal_node(
     let [terminal] = terminals.as_slice() else {
         panic!("one terminal node: {terminals:#?}");
     };
-    let children = terminal["children"]
-        .as_array()
-        .map(|children| {
-            children
-                .iter()
-                .map(|key| nodes[key.as_str().unwrap()].clone())
-                .collect()
-        })
-        .unwrap_or_default();
+    let children = terminal["children"].as_array().map_or_default(|children| {
+        children
+            .iter()
+            .map(|key| nodes[key.as_str().unwrap()].clone())
+            .collect()
+    });
     ((*terminal).clone(), children)
 }
 
@@ -551,9 +548,7 @@ fn check_parity(
         let accessible = if index == 0 {
             text(&model)
         } else {
-            selected(&model)
-                .map(|(_, _, text)| text)
-                .unwrap_or_default()
+            selected(&model).map_or_default(|(_, _, text)| text)
         };
         parity.compared += 1;
         // A grid with no Copy text is one line break, so it keeps a text

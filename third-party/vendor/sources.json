@@ -2,171 +2,171 @@
   "schema": 2,
   "sources": [
     {
-      "name": "gpui-pre",
-      "version": "0.3.11",
-      "url": "https://static.crates.io/crates/gpui-pre/gpui-pre-0.3.11.crate",
-      "sha256": "9303c771abf2acff2a96d706f69d9a82088c4770173a07cce88f0002431d887d",
+      "name": "gpui",
+      "version": "0.3.0",
+      "url": "https://static.crates.io/crates/gpui/gpui-0.3.0.crate",
+      "sha256": "92c8921628e3982138048a3f759d156040a440ca299c99977a8472e4c311035c",
       "upstream": {
-        "repository": "https://github.com/zed-industries/zed",
-        "revision": "f816e1f9263e3a8ef63c4baaa02e1441ce1c6038",
-        "path": "crates/gpui",
-        "snapshot": "gpui-pre"
+        "repository": "https://github.com/zed-industries/gpui",
+        "revision": "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9",
+        "path": "crates/gpui"
       },
       "patches": [
         {
           "name": "hidden-window-creation",
-          "file": "patches/gpui-pre/hidden-window-creation.patch",
+          "file": "patches/gpui/hidden-window-creation.patch",
           "description": "Honor WindowOptions.show before mapping a newly created native window."
         },
         {
           "name": "file-drop-pointer-modality",
-          "file": "patches/gpui-pre/file-drop-pointer-modality.patch",
+          "file": "patches/gpui/file-drop-pointer-modality.patch",
           "description": "Treat external file drag movement and drops as pointer input, so a drop after typing still hit-tests its target."
         },
         {
           "name": "test-window-accessibility",
-          "file": "patches/gpui-pre/test-window-accessibility.patch",
+          "file": "patches/gpui/test-window-accessibility.patch",
           "description": "Activate accessibility in test-support windows, let tests send an AccessKit action request, and report disabled, read-only, invalid, modal, and live states in the debug tree dump, so accessibility trees and actions can be asserted."
         },
         {
           "name": "keystroke-held-flag",
-          "file": "patches/gpui-pre/keystroke-held-flag.patch",
+          "file": "patches/gpui/keystroke-held-flag.patch",
           "description": "Report a key-down's is_held repeat flag on the KeystrokeEvent that keystroke interceptors receive, so a key recorder can ignore a held key's repeats."
         },
         {
           "name": "keybinding-load-with-os",
-          "file": "patches/gpui-pre/keybinding-load-with-os.patch",
+          "file": "patches/gpui/keybinding-load-with-os.patch",
           "description": "Restore a KeyBinding loader that takes an explicit keyboard mapper and host OS instead of an App, so keymaps compile and match outside a running application."
         },
         {
           "name": "native-key-identity",
-          "file": "patches/gpui-pre/native-key-identity.patch",
+          "file": "patches/gpui/native-key-identity.patch",
           "description": "Preserve native layout, raw Shift, and US physical key identity for terminal keyboard encoding without changing Keystroke binding equality."
         },
         {
           "name": "a11y-window-bounds",
-          "file": "patches/gpui-pre/a11y-window-bounds.patch",
+          "file": "patches/gpui/a11y-window-bounds.patch",
           "description": "Send the window's bounds to the platform accessibility adapter when assistive technology activates it and on every move or resize while it is active. The Linux adapters implement a11y_update_window_bounds, but nothing called it, so AT-SPI reported window coordinates as screen coordinates and the window frame had no extents. X11 reads the bounds with a server round trip, so windows skip it while no assistive technology is connected."
+        },
+        {
+          "name": "open-window-sync",
+          "file": "patches/gpui/open-window-sync.patch",
+          "description": "Make App::open_window_sync public, so an application can open a window and receive its handle within the current update, as GPUI did before window creation became asynchronous. open_window still spawns the same call."
         }
       ]
     },
     {
-      "name": "gpui-pre-linux",
-      "version": "0.3.11",
-      "url": "https://static.crates.io/crates/gpui-pre-linux/gpui-pre-linux-0.3.11.crate",
-      "sha256": "79cac5cbd3485c1e3db8eafd5dc69019188f5cb0a39846946af772efa386f624",
+      "name": "gpui_platform_linux",
+      "version": "0.3.0",
+      "url": "https://static.crates.io/crates/gpui_platform_linux/gpui_platform_linux-0.3.0.crate",
+      "sha256": "661f1ddbc3dd778f083f4bdffc931dfc13ad02c6d4c1b6b434c4b85dbcf12f51",
       "upstream": {
-        "repository": "https://github.com/zed-industries/zed",
-        "revision": "f816e1f9263e3a8ef63c4baaa02e1441ce1c6038",
-        "path": "crates/gpui_linux",
-        "snapshot": "gpui-pre"
+        "repository": "https://github.com/zed-industries/gpui",
+        "revision": "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9",
+        "path": "crates/gpui_platform_linux"
       },
       "patches": [
         {
           "name": "x11-file-drop",
-          "file": "patches/gpui-pre-linux/x11-file-drop.patch",
+          "file": "patches/gpui_platform_linux/x11-file-drop.patch",
           "description": "Validate complete X11 URI lists, prefer URI offers, and isolate stale selection replies per drag."
         },
         {
-          "name": "fullscreen-state-notification",
-          "file": "patches/gpui-pre-linux/fullscreen-state-notification.patch",
-          "description": "Notify bounds observers when X11 fullscreen state changes without a geometry event."
-        },
-        {
           "name": "x11-key-repeat",
-          "file": "patches/gpui-pre-linux/x11-key-repeat.patch",
+          "file": "patches/gpui_platform_linux/x11-key-repeat.patch",
           "description": "Enable XKB detectable auto-repeat and mark an X11 key press whose key is still down as held, as macOS and Wayland already do. Keep the real releases that GPUI's event reducer would drop: with the flag granted, a release before a fast press of its key, and in any mode, a release that another release follows."
         },
         {
           "name": "native-key-identity",
-          "file": "patches/gpui-pre-linux/native-key-identity.patch",
+          "file": "patches/gpui_platform_linux/native-key-identity.patch",
           "description": "Preserve native layout, raw Shift, and US physical key identity for terminal keyboard encoding without changing Keystroke binding equality."
         },
         {
           "name": "a11y-window-bounds",
-          "file": "patches/gpui-pre-linux/a11y-window-bounds.patch",
+          "file": "patches/gpui_platform_linux/a11y-window-bounds.patch",
           "description": "Report the window's screen rectangle as AccessKit's root bounds. X11 reads the window's root origin from the server with the existing get_root_position helper, because GPUI's stored origin can be relative to the window manager's frame, and uses the X window's own rectangle, because GPUI's coordinates start there with client-side decoration insets included. Wayland, which has no global position, reports the window's size at the origin, so the window frame has extents."
         },
         {
           "name": "bounded-notification-waits",
-          "file": "patches/gpui-pre-linux/bounded-notification-waits.patch",
+          "file": "patches/gpui_platform_linux/bounded-notification-waits.patch",
           "description": "Cap the system notifications that keep a thread and a session-bus connection waiting for the user's response. Past the cap, a notification is shown without waiting, so a program that keeps notifying cannot accumulate threads while a daemon retains its notifications."
         }
       ]
     },
     {
-      "name": "gpui-pre-macos",
-      "version": "0.3.11",
-      "url": "https://static.crates.io/crates/gpui-pre-macos/gpui-pre-macos-0.3.11.crate",
-      "sha256": "d7410cfdaa1fa55a414346cc492d18ce340e3a8b6d0ac3213b984ed690c82b92",
+      "name": "gpui_platform_macos",
+      "version": "0.3.0",
+      "url": "https://static.crates.io/crates/gpui_platform_macos/gpui_platform_macos-0.3.0.crate",
+      "sha256": "c824aeadb7d718d6407c7cb61912844a89e948085419446b641af737657d3afd",
       "upstream": {
-        "repository": "https://github.com/zed-industries/zed",
-        "revision": "f816e1f9263e3a8ef63c4baaa02e1441ce1c6038",
-        "path": "crates/gpui_macos",
-        "snapshot": "gpui-pre"
+        "repository": "https://github.com/zed-industries/gpui",
+        "revision": "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9",
+        "path": "crates/gpui_platform_macos"
       },
       "patches": [
         {
           "name": "macos-offscreen-screen",
-          "file": "patches/gpui-pre-macos/macos-offscreen-screen.patch",
+          "file": "patches/gpui_platform_macos/macos-offscreen-screen.patch",
           "description": "Treat a fully offscreen window as not maximized, and read its backing scale from NSWindow while it has no NSScreen."
         },
         {
           "name": "macos-offscreen-frame",
-          "file": "patches/gpui-pre-macos/macos-offscreen-frame.patch",
+          "file": "patches/gpui_platform_macos/macos-offscreen-frame.patch",
           "description": "Expose per-window opt-in to unconstrained offscreen frames while preserving normal AppKit constraints by default."
         },
         {
           "name": "native-key-identity",
-          "file": "patches/gpui-pre-macos/native-key-identity.patch",
+          "file": "patches/gpui_platform_macos/native-key-identity.patch",
           "description": "Preserve native layout, raw Shift, and US physical key identity for terminal keyboard encoding without changing Keystroke binding equality."
         },
         {
-          "name": "vm-display-link",
-          "file": "patches/gpui-pre-macos/vm-display-link.patch",
-          "description": "Pace windows with CVDisplayLink instead of CAMetalDisplayLink when kern.hv_vmm_present reports a virtual machine, where the Metal link stops issuing updates, and print the selected frame source once when GPUI_FRAME_SOURCE_DEBUG is set."
+          "name": "cv-display-link",
+          "file": "patches/gpui_platform_macos/cv-display-link.patch",
+          "description": "Pace every window with the shared CVDisplayLink registry instead of its view's CADisplayLink, and leave the registry after 30 idle ticks until the next frame request. A view link that AppKit recreates while a Quake window shows or hides can stay unpaused with a frame pending and never fire, so the window draws nothing."
         },
         {
           "name": "accessibility-view-adapter",
-          "file": "patches/gpui-pre-macos/accessibility-view-adapter.patch",
+          "file": "patches/gpui_platform_macos/accessibility-view-adapter.patch",
           "description": "Attach the AccessKit adapter to GPUI's own view rather than the window's content view. GPUIView is a subview of the content view and the first responder, and AppKit resolves the application's focused element from the first responder, so an adapter on the content view left AX clients with the window instead of the focused node."
         }
       ]
     },
     {
-      "name": "gpui-pre-apple",
-      "version": "0.3.11",
-      "url": "https://static.crates.io/crates/gpui-pre-apple/gpui-pre-apple-0.3.11.crate",
-      "sha256": "8c0bea8ffa563d3a1ada533e148bb55be7fb873c178979e889a3d1204f8e1b91",
+      "name": "gpui_platform_apple",
+      "version": "0.3.0",
+      "url": "https://static.crates.io/crates/gpui_platform_apple/gpui_platform_apple-0.3.0.crate",
+      "sha256": "40c66e5c761edd470af0006b280667165bc660767e4baf1f426eed6315ee7c52",
       "upstream": {
-        "repository": "https://github.com/zed-industries/zed",
-        "revision": "f816e1f9263e3a8ef63c4baaa02e1441ce1c6038",
-        "path": "crates/gpui_apple",
-        "snapshot": "gpui-pre"
+        "repository": "https://github.com/zed-industries/gpui",
+        "revision": "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9",
+        "path": "crates/gpui_platform_apple"
       },
       "patches": [
         {
           "name": "nerd-font-symbols",
-          "file": "patches/gpui-pre-apple/nerd-font-symbols.patch",
+          "file": "patches/gpui_platform_apple/nerd-font-symbols.patch",
           "description": "Load Symbols Nerd Font, which has no 'm' glyph, as a primary font: add it to the icon-font exception that already admits Segoe Fluent Icons. Huterm draws Nerd Font icons from that face and never measures it by its 'm'."
+        },
+        {
+          "name": "no-display-sync",
+          "file": "patches/gpui_platform_apple/no-display-sync.patch",
+          "description": "Turn off the macOS Metal layer's display sync so a presented drawable does not wait for vsync. Under cv-display-link's CVDisplayLink pacing, nextDrawable otherwise blocks the main thread for up to a frame while presented drawables wait, which delays scroll snapshot replies. Composited windows do not tear; direct-to-display presentation in native fullscreen may."
         }
       ]
     },
     {
-      "name": "gpui-pre-wgpu",
-      "version": "0.3.11",
-      "url": "https://static.crates.io/crates/gpui-pre-wgpu/gpui-pre-wgpu-0.3.11.crate",
-      "sha256": "211cf352de1a0b0c9bea3f105df5572ce1d2c899389b924a888e5af36b50f93d",
+      "name": "gpui_renderer_wgpu",
+      "version": "0.3.0",
+      "url": "https://static.crates.io/crates/gpui_renderer_wgpu/gpui_renderer_wgpu-0.3.0.crate",
+      "sha256": "4e18c61ed6fc8c58788a14d847138a601f80e35298c7a51c03e5063624ab1a60",
       "upstream": {
-        "repository": "https://github.com/zed-industries/zed",
-        "revision": "f816e1f9263e3a8ef63c4baaa02e1441ce1c6038",
-        "path": "crates/gpui_wgpu",
-        "snapshot": "gpui-pre"
+        "repository": "https://github.com/zed-industries/gpui",
+        "revision": "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9",
+        "path": "crates/gpui_renderer_wgpu"
       },
       "patches": [
         {
           "name": "nerd-font-symbols",
-          "file": "patches/gpui-pre-wgpu/nerd-font-symbols.patch",
+          "file": "patches/gpui_renderer_wgpu/nerd-font-symbols.patch",
           "description": "Load Symbols Nerd Font (PostScript name SymbolsNF), which has no 'm' glyph, as a primary font: add it to the icon-font exception that already admits Segoe Fluent Icons. Huterm draws Nerd Font icons from that face and never measures it by its 'm'."
         }
       ]

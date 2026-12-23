@@ -105,36 +105,36 @@
     },
     {
       "name": "taffy",
-      "version": "^0.15.1",
+      "version": "^0.16.1",
       "license": "MIT",
       "files": [
         {
-          "path": "third-party/licenses/crates/taffy-0.15.1/LICENSE",
-          "url": "https://github.com/DioxusLabs/taffy/blob/0064bd54cbe38bf1d8bcd6ec6ab0704d45fb048a/LICENSE",
+          "path": "third-party/licenses/crates/taffy-0.16.1/LICENSE",
+          "url": "https://github.com/DioxusLabs/taffy/blob/d0ab9cf7344d702d2d24774d31e5237bde989c14/LICENSE",
           "sha256": "f97daf1a0124413dccf399a4e6626b4b74acd05282f80b6d64ac82225650b77a"
         }
       ]
     },
     {
-      "name": "xim-ctext",
+      "name": "zed-xim-ctext",
       "version": "^0.3.0",
       "license": "MIT",
       "files": [
         {
-          "path": "third-party/licenses/crates/xim-ctext-0.3.0/LICENSE",
-          "url": "https://github.com/Riey/xim-rs/blob/65f77e44524ba487285a63aac4080faf2c05b4ed/LICENSE",
+          "path": "third-party/licenses/crates/zed-xim-ctext-0.3.0/LICENSE",
+          "url": "https://github.com/Riey/xim-rs/blob/79288e8e39c58620da46eb2be632b304e81b05bb/LICENSE",
           "sha256": "efa1224931b98468f5005f77285457f8d2eab0a77a15941aa10abbab1ae9a74e"
         }
       ]
     },
     {
-      "name": "xim-parser",
-      "version": "^0.2.2",
+      "name": "zed-xim-parser",
+      "version": "^0.3.0",
       "license": "MIT",
       "files": [
         {
-          "path": "third-party/licenses/crates/xim-parser-0.2.2/LICENSE",
-          "url": "https://github.com/Riey/xim-rs/blob/7300de35a111de2df1a694bf70454532a8419685/LICENSE",
+          "path": "third-party/licenses/crates/zed-xim-parser-0.3.0/LICENSE",
+          "url": "https://github.com/Riey/xim-rs/blob/79288e8e39c58620da46eb2be632b304e81b05bb/LICENSE",
           "sha256": "efa1224931b98468f5005f77285457f8d2eab0a77a15941aa10abbab1ae9a74e"
         }
       ]

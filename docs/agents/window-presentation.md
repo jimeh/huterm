@@ -281,33 +281,46 @@ AppKit returns no NSScreen for a fully offscreen window during quake slides.
 GPUI display-link and maximization getters must handle nil; screen and occlusion
 callbacks restart the display link when the window returns.
 
-Since gpui-pre 0.3.11 (zed#65472), a macOS window chooses its frame source
-once, at creation. It uses a `CAMetalDisplayLink` on its Metal layer when the
-class exists, which it always does on macOS 14+, unless the process runs in a
-virtual machine; otherwise it uses `CVDisplayLink`. The `vm-display-link`
-patch adds the virtual-machine rule: `sysctlbyname("kern.hv_vmm_present")`
-reporting 1 keeps `CVDisplayLink`, and a failed or absent sysctl counts as
-real hardware. The probe runs once per process. On Apple-virtualized macOS
-(GitHub's macos-15 and macos-26 runners, kernel `RELEASE_ARM64_VMAPPLE`), the
-Metal link stopped issuing updates after a short burst while unpaused, with
-no drawables outstanding and every drawable's `presentedTime` 0, while a
-`CVDisplayLink` on the same display kept ticking at about 60 Hz. Forcing
-`CVDisplayLink` made every CI smoke pass; real hardware works with the Metal
-link. CI's macOS smokes therefore exercise only `CVDisplayLink`, and host
-runs on real hardware exercise the Metal link. Set `GPUI_FRAME_SOURCE_DEBUG`
-to any value to print the chosen source and the sysctl value to stderr once
-per process, for example `gpui: frame source CAMetalDisplayLink,
-kern.hv_vmm_present=0`.
+Every macOS window paces its frames with `CVDisplayLink`. GPUI 0.3.0 uses the
+view's `CADisplayLink` on macOS 14+, and the `cv-display-link` patch replaces
+that choice. With the view link on real hardware, the quake smoke's echo after
+a canceled Quit timed out while `main` passed: a link that GPUI recreated as
+the window became visible during a quake show or hide sometimes stayed
+unpaused, with a frame pending, and never fired, so the window drew nothing.
+Rebuilding the link again when the window changed screen did not prevent it,
+and forcing `CVDisplayLink` passed. GPUI's earlier `CAMetalDisplayLink`
+source failed in virtual machines instead: on Apple-virtualized macOS
+(GitHub's macos-15 and macos-26 runners, kernel `RELEASE_ARM64_VMAPPLE`), it
+stopped issuing updates after a short burst while unpaused, while a
+`CVDisplayLink` on the same display kept ticking at about 60 Hz. Host runs, VM
+runs, and CI therefore exercise the same frame source. GPUI's early draw after
+a key press, `draw_after_input`, needs the view link and stays inactive.
 
-The Metal link needs no NSScreen, so an offscreen quake window keeps receiving
-frames while AppKit reports it visible. `MetalFrameSource::new` returns `None`
-only when the class is missing, and a window renderer always has a layer, so
-neither leaves a window without frames on supported systems; a window that
-chose Metal never falls back to `CVDisplayLink`. Both sources still stop
-while the window lacks the Visible occlusion bit. The `macos-offscreen-screen`
-patch remains for the maximized check and backing scale. The quake smoke's
-recreated window shows frame delivery indirectly: only a delivered frame
-renews the snapshot allowance, so its echo after `READY` needs one.
+GPUI's `CVDisplayLink` source ticks for as long as a window is visible: two
+idle windows took about 123 wakeups per second against `main`'s 3.4. The patch
+pauses on demand instead. A window leaves its display's link after
+`IDLE_TICKS_BEFORE_LEAVING` (30) consecutive ticks without a present or a
+frame request, and the next request rejoins the link and draws at once rather
+than waiting a tick. Leaving after a single idle tick matched `main`'s idle
+cost but put input frames about a frame behind: painted keystroke medians of
+9-12 ms against `main`'s 4.6-8.1 ms, and a failed 8 ms `bench:scroll` wakeup
+budget. With the grace period, keystrokes painted in 4.0-4.8 ms and echo in
+5.6-5.7 ms, at `main`'s idle cost.
+
+`bench:scroll` still failed its wakeup budget in 4 of 7 runs, because
+`nextDrawable` blocked the main thread for over 2 ms about 200 times a run, up
+to 12.9 ms: `CVDisplayLink` callbacks reach the main thread late enough that
+presented drawables queue for vsync. The `gpui_platform_apple`
+`no-display-sync` patch turns off the Metal layer's display sync, which cut
+the blocks to one or two a run, and `bench:scroll` passed 7 of 7. Composited
+windows still update at vsync; direct-to-display presentation, in native
+fullscreen with an opaque background, may tear.
+
+`CVDisplayLink` still stops while the window lacks the Visible occlusion bit.
+The `macos-offscreen-screen` patch remains for the maximized check and backing
+scale. The quake smoke's recreated window shows frame delivery indirectly:
+only a delivered frame renews the snapshot allowance, so its echo after
+`READY` and after a canceled Quit each need one.
 
 Reassert macOS quake geometry during settling after changing presentation options.
 AppKit can move the frame after its initial write. Keep X11 fullscreen geometry

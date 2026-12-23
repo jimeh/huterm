@@ -252,11 +252,11 @@ allowance, including on config reload and snapshot completion. GPUI throttles
 next-frame callbacks in unfocused windows to `inactive_frame_interval`, 30 fps
 by default; desktop windows set it to `None`. With the throttle, Linux
 `bench:scroll` p95 input-to-paint latency rose from about 6.5 ms to 35 ms.
-Since gpui-pre 0.3.11, the frame limits also defer dirty and input-driven
-redraws (zed#66237). It adds `low_power_frame_interval` (about 30 fps in macOS
-Low Power Mode or the Linux `power-saver` profile) and makes the about 60 fps
-cap under serious or critical thermal pressure, macOS only, configurable as
-`thermal_frame_interval`; 0.3.10 hardcoded it for forced renders and
+The frame limits also defer dirty and input-driven redraws (zed#66237). That
+change adds `low_power_frame_interval` (about 30 fps in macOS Low Power Mode or
+the Linux `power-saver` profile) and makes the about 60 fps cap under serious
+or critical thermal pressure, macOS only, configurable as
+`thermal_frame_interval`; earlier GPUI hardcoded it for forced renders and
 next-frame callbacks, so turning the setting off also removes a cap older
 builds had. `frame_limits::window_options` sets all three for terminal
 windows and the macOS drag preview (`drag_preview::window_options`) and keeps
@@ -417,7 +417,7 @@ window marked `closing`: on macOS a closing window's removal is already
 scheduled and would drop the Quit with it. A refused emptied close whose
 sequence wait is cancelled by teardown decides nothing.
 
-Since gpui-pre 0.3.11 (zed#66181), GPUI handles a native window close on a
+GPUI handles a native window close (zed#66181) on a
 spawned foreground task, which removes the window only if the app has not
 already, so a natively destroyed window stays in `cx.windows()` until that
 task runs. Terminal window closes are app-driven: the close callback returns
@@ -731,7 +731,8 @@ Every primitive painted outside a layer costs a bounds-tree insertion, so paint
 per-cell primitives inside grid-sized layers. Inside one layer GPUI draws all
 quads, then paths, underlines, and sprites, so a quad that must cover glyphs,
 such as the block cursor, needs a later layer or an unlayered paint after it.
-Tessellate built-in paths once per geometry, never per paint.
+Build built-in paths once per row origin and reuse them across paints. GPUI's
+`Path` cannot be translated, so a row that paints at a new origin rebuilds them.
 
 Nerd Font icons draw from the bundled Symbols Nerd Font through
 `renderer/symbols`, not GPUI's fallback, which Linux lacks. Only standalone

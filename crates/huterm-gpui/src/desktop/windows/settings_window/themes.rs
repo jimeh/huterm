@@ -315,7 +315,7 @@ impl SettingsView {
             .file
             .get("theme")
             .and_then(Value::as_table)
-            .map(|table| {
+            .map_or_default(|table| {
                 table
                     .keys()
                     .filter(|key| {
@@ -323,8 +323,7 @@ impl SettingsView {
                     })
                     .cloned()
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         // A hairline sets the picker under the row's line, as a card's
         // rows are set apart.
         div()

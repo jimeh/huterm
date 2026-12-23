@@ -473,8 +473,7 @@ impl WindowModel {
             .map(|index| record.memory.remove(index));
         record.layout_history = target
             .as_ref()
-            .map(|memory| memory.layout_history.clone())
-            .unwrap_or_default();
+            .map_or_default(|memory| memory.layout_history.clone());
         record.session = Some(session);
         record.workspace = Some(workspace);
         record.pending = PendingFocus::default();
@@ -1308,8 +1307,7 @@ impl WindowModel {
         match scope {
             TitleScope::Window(id) => self
                 .record(id)
-                .map(|record| record.tabs.iter().collect())
-                .unwrap_or_default(),
+                .map_or_default(|record| record.tabs.iter().collect()),
             TitleScope::Open => self
                 .open_records()
                 .flat_map(|record| record.tabs.iter())

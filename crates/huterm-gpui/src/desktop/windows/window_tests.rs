@@ -1824,11 +1824,9 @@ fn replacing_the_controlling_viewer_beside_another_size_resizes_twice(
 fn canonical_bytes(snapshot: &TerminalSnapshot) -> String {
     let text: String =
         snapshot.cells().map(|cell| cell.text.displayed()).collect();
-    text.split_once("GO")
-        .map(|(_, echoed)| {
-            echoed.chars().filter(char::is_ascii_hexdigit).collect()
-        })
-        .unwrap_or_default()
+    text.split_once("GO").map_or_default(|(_, echoed)| {
+        echoed.chars().filter(char::is_ascii_hexdigit).collect()
+    })
 }
 
 #[gpui::test]

@@ -55,10 +55,6 @@ const CHIP_INSET: f32 = 4.0;
 const CHIP_PADDING: f32 = 2.0;
 const CHIP_ICON: f32 = 12.0;
 
-/// The most vertices one path's tessellation may hold. lyon indexes them
-/// with `u16`, and this leaves room for the estimates below to run short.
-const VERTEX_BUDGET: usize = 16_384;
-
 /// A tab state an indicator marks.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum IndicatorState {
@@ -925,7 +921,7 @@ pub(super) struct PathKey {
     pub(super) pattern: LinePattern,
 }
 
-/// The shapes a key draws, before tessellation.
+/// The shapes a key draws, before they become paths.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Shapes {
     strokes: Vec<Stroke>,
@@ -1115,10 +1111,10 @@ fn edge(key: &PathKey, area: Rect, radii: [f32; 4], shapes: &mut Shapes) {
     }
 }
 
-/// One tessellated path and its share of the look's opacity.
+/// One built path and its share of the look's opacity.
 #[derive(Clone, Debug)]
 pub(super) struct IndicatorPath {
-    pub(super) path: gpui::Path<Pixels>,
+    pub(super) path: gpui::Path,
     pub(super) alpha: f32,
 }
 
@@ -1128,21 +1124,20 @@ pub(super) struct Painted {
     pub(super) paths: Vec<IndicatorPath>,
     pub(super) lines: Vec<Bounds<Pixels>>,
     pub(super) dividers: Vec<Bounds<Pixels>>,
-    /// Paths whose tessellation failed and were skipped.
+    /// Paths that failed to build and were skipped.
     pub(super) failed: usize,
 }
 
-/// Whether a failed tessellation has been logged, so one bad geometry
+/// Whether a failed path build has been logged, so one bad geometry
 /// does not log every frame.
 static LOGGED_FAILURE: AtomicBool = AtomicBool::new(false);
 
-/// Paths of one alpha and kind, filled up to the vertex budget at a time.
+/// The path of one alpha and kind.
 struct Chunk {
     alpha: f32,
     /// The stroke width, or `None` for fills.
     width: Option<f32>,
     builder: Option<PathBuilder>,
-    vertices: usize,
 }
 
 impl Chunk {
@@ -1156,7 +1151,6 @@ impl Chunk {
     }
 
     fn finish(&mut self, painted: &mut Painted) {
-        self.vertices = 0;
         let Some(builder) = self.builder.take() else {
             return;
         };
@@ -1173,24 +1167,9 @@ impl Chunk {
             }
         }
     }
-
-    /// Adds a shape of about `vertices`, starting a new path first when
-    /// this one would pass the budget.
-    fn add(
-        &mut self,
-        vertices: usize,
-        painted: &mut Painted,
-        draw: impl FnOnce(&mut PathBuilder),
-    ) {
-        if self.vertices > 0 && self.vertices + vertices > VERTEX_BUDGET {
-            self.finish(painted);
-        }
-        self.vertices += vertices;
-        draw(self.builder());
-    }
 }
 
-/// Tessellates `key`'s shapes into paths, each under GPUI's vertex limit.
+/// Builds `key`'s shapes into one path per alpha and kind.
 pub(super) fn paint(key: &PathKey) -> Painted {
     let shapes = shapes(key);
     let mut painted = Painted {
@@ -1210,7 +1189,6 @@ pub(super) fn paint(key: &PathKey) -> Painted {
             alpha,
             width,
             builder: None,
-            vertices: 0,
         });
         chunks.len() - 1
     };
@@ -1237,35 +1215,29 @@ pub(super) fn paint(key: &PathKey) -> Painted {
         };
         match mark {
             Mark::Run { points, closed } => {
-                // A stroke's tessellation keeps about two vertices per
-                // point on each side, plus its caps.
-                chunk.add(points.len() * 4 + 4, &mut painted, |builder| {
-                    let mut points = points.iter();
-                    if let Some(first) = points.next() {
-                        builder.move_to(first.pixels());
-                    }
-                    for point in points {
-                        builder.line_to(point.pixels());
-                    }
-                    if closed {
-                        builder.close();
-                    }
-                });
+                let builder = chunk.builder();
+                let mut points = points.iter();
+                if let Some(first) = points.next() {
+                    builder.move_to(first.pixels());
+                }
+                for point in points {
+                    builder.line_to(point.pixels());
+                }
+                if closed {
+                    builder.close();
+                }
             }
             Mark::Dot { center } => {
                 let sides = sides(width);
-                chunk.add(sides, &mut painted, |builder| {
-                    builder
-                        .add_polygon(&dot_polygon(center, width, sides), true);
-                });
+                chunk
+                    .builder()
+                    .add_polygon(&dot_polygon(center, width, sides), true);
             }
         }
     }
     for (index, points) in fills {
         if let Some(chunk) = chunks.get_mut(index) {
-            chunk.add(points.len(), &mut painted, |builder| {
-                builder.add_polygon(&points, true);
-            });
+            chunk.builder().add_polygon(&points, true);
         }
     }
     for chunk in &mut chunks {
@@ -1274,7 +1246,7 @@ pub(super) fn paint(key: &PathKey) -> Painted {
     painted
 }
 
-/// The view's tessellated indicator, kept for the geometry and look it was
+/// The view's built indicator, kept for the geometry and look it was
 /// built for, so paths are built once per change rather than per paint.
 #[derive(Debug, Default)]
 pub(super) struct PathCache {

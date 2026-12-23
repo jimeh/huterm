@@ -272,14 +272,16 @@ mod tests {
     fn bundled_symbols_draw_only_icons_the_terminal_font_lacks() {
         #[cfg(target_os = "macos")]
         let (platform, terminal) = (
-            std::sync::Arc::new(gpui_apple::AppleTextSystem::new()),
+            std::sync::Arc::new(gpui_platform_apple::AppleTextSystem::new()),
             "Menlo",
         );
         #[cfg(target_os = "linux")]
         let (platform, terminal) = {
             let family = crate::terminal_font::BUNDLED_FAMILY;
             let platform =
-                gpui_wgpu::CosmicTextSystem::new_without_system_fonts(family);
+                gpui_renderer_wgpu::CosmicTextSystem::new_without_system_fonts(
+                    family,
+                );
             (std::sync::Arc::new(platform), family)
         };
         let cx = gpui::TestAppContext::build_with_text_system(

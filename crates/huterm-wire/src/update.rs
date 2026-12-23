@@ -1053,19 +1053,17 @@ impl<S: UpdateSource + Clone> UpdateEncoder<S> {
             previous.geometry_revision == metadata.geometry_revision
                 && previous.size == size
         });
-        let keep: KeyMap<usize, u16> = baseline
-            .map(|baseline| {
-                let mut keep = KeyMap::default();
-                for (index, row) in all_rows(baseline).enumerate() {
-                    // A sticky row past the 16-bit positions a kept
-                    // range names travels in full instead.
-                    if let Ok(index) = u16::try_from(index) {
-                        keep.entry(row.identity()).or_insert(index);
-                    }
+        let keep: KeyMap<usize, u16> = baseline.map_or_default(|baseline| {
+            let mut keep = KeyMap::default();
+            for (index, row) in all_rows(baseline).enumerate() {
+                // A sticky row past the 16-bit positions a kept
+                // range names travels in full instead.
+                if let Ok(index) = u16::try_from(index) {
+                    keep.entry(row.identity()).or_insert(index);
                 }
-                keep
-            })
-            .unwrap_or_default();
+            }
+            keep
+        });
         let mut builder = RowBuilder {
             minor: self.minor,
             columns: usize::from(size.columns),
@@ -1258,9 +1256,8 @@ impl<S: UpdateSource> PlannedUpdate<S> {
         let metadata = current.metadata();
         let size = metadata.size;
         let columns = usize::from(size.columns);
-        let keep: KeyMap<usize, u16> = baseline
-            .as_ref()
-            .map(|(_, baseline)| {
+        let keep: KeyMap<usize, u16> =
+            baseline.as_ref().map_or_default(|(_, baseline)| {
                 let mut keep = KeyMap::default();
                 for (index, row) in all_rows(baseline).enumerate() {
                     // A sticky row past the 16-bit positions a kept
@@ -1270,8 +1267,7 @@ impl<S: UpdateSource> PlannedUpdate<S> {
                     }
                 }
                 keep
-            })
-            .unwrap_or_default();
+            });
         let mut builder = RowBuilder {
             minor,
             columns,

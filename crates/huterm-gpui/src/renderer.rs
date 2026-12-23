@@ -3,6 +3,7 @@ mod builtin;
 pub(crate) mod smoke;
 mod symbols;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
@@ -539,43 +540,25 @@ impl TerminalRenderer {
             .snapshot
             .as_ref()
             .and_then(|snapshot| snapshot.default_background);
-        window.paint_layer(
-            Bounds::new(
-                origin,
-                size(
-                    self.metrics.cell_width
-                        * f32::from(
-                            self.snapshot
-                                .as_ref()
-                                .map_or(0, |snapshot| snapshot.size.columns),
-                        ),
-                    self.metrics.cell_height
-                        * f32::from(
-                            u16::try_from(self.sticky.len())
-                                .unwrap_or(u16::MAX),
-                        ),
-                ),
-            ),
-            |window| {
-                for (index, (_, row)) in self.sticky.iter().enumerate() {
-                    for background in &row.backgrounds {
-                        if background.is_default(default_background) {
-                            continue;
-                        }
-                        window.paint_quad(fill(
-                            cell_bounds(
-                                origin,
-                                background.start,
-                                index,
-                                background.columns,
-                                self.metrics,
-                            ),
-                            self.solid_color(background.color),
-                        ));
+        window.paint_layer(|window| {
+            for (index, (_, row)) in self.sticky.iter().enumerate() {
+                for background in &row.backgrounds {
+                    if background.is_default(default_background) {
+                        continue;
                     }
+                    window.paint_quad(fill(
+                        cell_bounds(
+                            origin,
+                            background.start,
+                            index,
+                            background.columns,
+                            self.metrics,
+                        ),
+                        self.solid_color(background.color),
+                    ));
                 }
-            },
-        );
+            }
+        });
         for (index, (_, row)) in self.sticky.iter().enumerate() {
             paint_row(
                 row,
@@ -609,18 +592,11 @@ impl TerminalRenderer {
             self.painted = Some((bounds.origin, Arc::clone(snapshot)));
         }
         let metrics = self.metrics;
-        let grid = Bounds::new(
-            bounds.origin,
-            size(
-                metrics.cell_width * f32::from(snapshot.size.columns),
-                metrics.cell_height * f32::from(snapshot.size.rows),
-            ),
-        );
         // Each unlayered primitive costs GPUI a bounds-tree insertion, while
         // a layer costs one for all of its primitives. Within a layer GPUI
         // draws quads, then paths, underlines, and sprites, so anything that
         // must cover glyphs, such as the cursor, is painted after the layers.
-        window.paint_layer(grid, |window| {
+        window.paint_layer(|window| {
             // Only an unfocused translucent pane tints its solid runs and
             // selection, so other paints do no per-run tint work.
             if self.translucent
@@ -640,7 +616,7 @@ impl TerminalRenderer {
             }
         });
 
-        window.paint_layer(grid, |window| {
+        window.paint_layer(|window| {
             // Specialize once per paint so opaque glyphs and decorations do
             // no opacity or tint work, including checks for unchanged colors.
             if self.foreground_opacity >= 1.0
@@ -846,6 +822,46 @@ struct PreparedRow {
     glyphs: Vec<PreparedGlyph>,
     underlines: Vec<PreparedDecoration>,
     strikeouts: Vec<PreparedDecoration>,
+    builtin_paths: RefCell<BuiltinPaths>,
+}
+
+/// A row's built-in glyph paths, built when it last painted at `origin`.
+/// GPUI paths cannot move once built, so a row painted elsewhere, as after
+/// scrolling, builds them again; rebuilt rows start empty.
+#[derive(Clone, Default)]
+struct BuiltinPaths {
+    origin: Option<Point<Pixels>>,
+    paths: Vec<Option<gpui::Path>>,
+}
+
+impl BuiltinPaths {
+    /// Builds the paths of `glyphs` for the row at `row_index`, unless they
+    /// were already built there.
+    fn build_at(
+        &mut self,
+        glyphs: &[PreparedGlyph],
+        grid_origin: Point<Pixels>,
+        row_index: usize,
+        metrics: GridMetrics,
+    ) {
+        let row_origin = cell_origin(grid_origin, 0, row_index, metrics);
+        if self.origin == Some(row_origin) {
+            return;
+        }
+        self.paths.clear();
+        for glyph in glyphs {
+            if let GlyphContent::Builtin(geometry) = &glyph.content {
+                let origin = cell_origin(
+                    grid_origin,
+                    usize::from(glyph.column),
+                    row_index,
+                    metrics,
+                );
+                geometry.build_paths(origin, &mut self.paths);
+            }
+        }
+        self.origin = Some(row_origin);
+    }
 }
 
 #[derive(Clone)]
@@ -1111,6 +1127,9 @@ fn paint_row(
     foreground: impl Fn(u16, Hsla) -> Hsla,
     decoration_color: impl Fn(Hsla) -> Hsla,
 ) {
+    let mut builtin_paths = row.builtin_paths.borrow_mut();
+    builtin_paths.build_at(&row.glyphs, grid_origin, row_index, metrics);
+    let mut built_paths = builtin_paths.paths.as_slice();
     for glyph in &row.glyphs {
         let origin = cell_origin(
             grid_origin,
@@ -1120,9 +1139,12 @@ fn paint_row(
         );
         let (layout, offset) = match &glyph.content {
             GlyphContent::Builtin(geometry) => {
+                let (paths, rest) = built_paths.split_at(geometry.path_count());
+                built_paths = rest;
                 geometry.paint(
                     origin,
                     foreground(glyph.column, glyph.color),
+                    paths,
                     window,
                 );
                 continue;

@@ -93,8 +93,7 @@ impl DesktopHarness {
         self.runtime
             .lock()
             .session(self.session)
-            .map(|session| session.workspaces.clone())
-            .unwrap_or_default()
+            .map_or_default(|session| session.workspaces.clone())
     }
 
     fn pending_spawns(&mut self) -> usize {

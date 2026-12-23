@@ -926,14 +926,13 @@ fn read_state(cx: &mut App) -> String {
             let terminal_text = terminal
                 .as_ref()
                 .and_then(|terminal| terminal.read(cx).snapshot.clone())
-                .map(|snapshot| {
+                .map_or_default(|snapshot| {
                     snapshot
                         .cells()
                         .map(|cell| cell.text.displayed())
                         .collect::<String>()
                         .replace('\n', " ")
-                })
-                .unwrap_or_default();
+                });
             let terminal_mouse = terminal
                 .as_ref()
                 .map_or_else(

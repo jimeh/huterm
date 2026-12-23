@@ -29,9 +29,11 @@ tool, so the Checks and ReleaseSafe jobs install it from their Mise action
 step without compiling it. Bump it like any other Mise tool, after the
 release-age cooldown.
 
-The dependency graph needs Rust 1.95 or newer: `gpui-pre` 0.3.11 uses
-`std::hint::cold_path`, and libghostty-vt 0.2.1 requires 1.90. Project tooling
-pins Rust 1.99.
+The dependency graph needs Rust 1.100 or newer: `gpui-macros` 0.3.0 uses
+`str::trim_prefix`, and libghostty-vt 0.2.1 requires 1.90. GPUI declares no
+minimum and tracks the latest stable Rust, so a GPUI upgrade can raise the
+workspace `rust-version` and the pinned toolchain together. Project tooling
+pins Rust 1.100.1.
 
 On macOS, GPUI shader compilation needs Xcode's optional Metal Toolchain;
 `mise run doctor` checks it and reports the installation command.
@@ -62,8 +64,8 @@ Cargo has no release-age setting, so `cargo update` accepts releases inside
 the three-day window. After updating, compare each changed version's
 `created_at` from `https://crates.io/api/v1/crates/<name>/<version>` with a
 72-hour cutoff, and roll back newer ones with
-`cargo update -p <name> --precise <previous>`. Check the crates that a
-`gpui-pre` snapshot pulls in the same way.
+`cargo update -p <name> --precise <previous>`. Check the crates that a GPUI
+release pulls in the same way.
 
 ## Bumps that change generated files
 
@@ -86,23 +88,25 @@ the same branch runs the generator:
   crate that ships no license file needs a clarification; see
   [the notices README](../../third-party/licenses/README.md).
 
-`gpui-pre` crates are ignored by Dependabot and upgrade through the vendor
-workflow below. So are the font crates `huterm-gpui` pins to GPUI's versions:
-`zed-font-kit`, `core-foundation`, `core-text`, and `fontdb`. A GPUI upgrade
-moves those pins to the versions it resolves, along with the `gpui-pre-apple`
-and `gpui-pre-wgpu` dev-dependencies that the font registration tests use.
-Both are also vendored for their `nerd-font-symbols` patches, so the upgrade
-moves their vendor directories and Cargo overrides too.
-Dependabot also ignores three version ranges. `accesskit_consumer` 0.39 and newer
+GPUI's crates (`gpui*`) are ignored by Dependabot and upgrade through
+[the GPUI upgrade steps](#upgrading-gpui) below. So are the font crates
+`huterm-gpui` pins to GPUI's versions: `zed-font-kit`, `core-foundation`,
+`core-text`, and `fontdb`. A GPUI upgrade moves those pins to the versions it
+resolves, along with the `gpui_platform_apple` and `gpui_renderer_wgpu`
+dev-dependencies that the font registration tests use. Both are also vendored
+for their `nerd-font-symbols` patches, so the upgrade moves their vendor
+directories and Cargo overrides too. `fontdb` pins GPUI's Linux text database,
+the copy `cosmic-text` uses; GPUI's SVG renderer brings a newer one of its
+own.
+Dependabot also ignores two version ranges. `accesskit_consumer` 0.39 and newer
 need AccessKit 0.25, while GPUI and the vendored `accesskit_macos` use 0.24 and
 the accessibility tests feed GPUI's tree into the consumer; it moves with a
 GPUI upgrade. `skrifa` 0.45 and newer exceed swash's cap under GPUI's Linux
 text stack, so a bump would stop sharing swash's copy and compile another;
-move it when swash accepts the newer release. `notify-rust` 4.19 and newer
-use zbus 6 on Linux, while GPUI's AccessKit, ashpd, and oo7 dependencies use
-zbus 5, so a bump would compile a second zbus for no Linux change; move it
-when those crates reach zbus 6.
-Dependabot ignores the vendored `gpui-pre*`, `global-hotkey`, and
+move it when swash accepts the newer release. GPUI 0.3.0 already compiles
+zbus 5 for AccessKit and ashpd and zbus 6 for oo7, so a `notify-rust` bump
+to its zbus 6 line adds no third copy.
+Dependabot ignores the vendored GPUI, `global-hotkey`, and
 `portable-pty` crates entirely: a version bump would leave the
 `[patch.crates-io]` override unused, which Cargo only warns about, and silently
 drop the patches.
@@ -170,19 +174,48 @@ container, and the platform package checks.
 
 ## GPUI and nix
 
-GPUI comes from `gpui-pre`, huacnlee's crates.io snapshots of Zed's main
-branch, because Zed has not published GPUI since 0.2.2. Depend on it as
-`gpui = { package = "gpui-pre" }` so code keeps the `gpui` crate name, and on
-`gpui-pre-platform` (`gpui_platform::application()`) for the native
-`Application`. Its crates pin each other exactly, so upgrade them together and
-review every vendored patch against the new Zed revision. Upstream's Linux
-font-kit links fontconfig at build time; the direct `zed-font-kit` dependency in
-`huterm-gpui` restores `source-fontconfig-dlopen` to avoid a build-time link
+GPUI comes from Zed's official `gpui` crates, released from
+[zed-industries/gpui](https://github.com/zed-industries/gpui). Huterm depends
+on `gpui` and on `gpui_platform` (`gpui_platform::application()`) for the
+native `Application`; the platform backends (`gpui_platform_macos`,
+`gpui_platform_linux`), the shared Apple crate (`gpui_platform_apple`), and the
+wgpu renderer (`gpui_renderer_wgpu`) come through `gpui_platform`. GPUI is
+pre-1.0 and a minor release can break its API. Its crates pin each other
+exactly, so `gpui` and `gpui_platform` move together. Upstream's Linux
+font-kit links fontconfig at build time; the direct `zed-font-kit` dependency
+in `huterm-gpui` restores `source-fontconfig-dlopen` to avoid a build-time link
 and packaged dependency on fontconfig. This feature does not itself load the
 library. Never invoke font-kit's native Linux source: dlopening libfontconfig
 also loads system FreeType, which package verification rejects. Linux font
 queries for Settings use the pinned fontdb database. Glyph checks use
 font-kit's statically linked FreeType loader.
+
+GPUI 0.3.0 opens windows asynchronously: `App::open_window` returns a task.
+The `open-window-sync` patch makes the synchronous `App::open_window_sync`
+public, and Huterm opens every window through it, so the close, Quit, and
+restore paths keep receiving the handle within the same update. Issue #516
+tracks moving to asynchronous opens.
+
+### Upgrading GPUI
+
+1. Pick a release outside the cooldown. Read its notes in the repository's
+   `RELEASE_NOTES.md` and the
+   [migration guides](https://gpui.rs/docs/reference/release-notes/), then
+   the commit log between the two release revisions, which each crate's
+   `.cargo_vcs_info.json` records. The notes do not cover every behavior
+   change.
+2. Move the vendored crates through
+   [the vendor upgrade steps](../../third-party/vendor/README.md#adding-a-patch-or-upgrading-a-crate).
+   For each patch, check the new source: drop it when upstream supplies the
+   behavior, carry it over through a session, or rework it, and record which.
+   A `[patch.crates-io]` override that no longer matches the resolved version
+   only warns, so check that each override's version matches `Cargo.lock`.
+3. Move `gpui`, `gpui_platform`, the dev-dependencies, and the coupled pins
+   above, then check every newly resolved crate's release age.
+4. Raise the toolchain if GPUI needs a newer Rust, and fix new Clippy lints.
+5. Run `mise run verify`, the host macOS smokes, the Linux smokes, and the
+   benchmarks against `main`. Rendering, input, window, and accessibility
+   regressions show up there rather than as compile errors.
 
 Enable GPUI's `test-support` feature only through `huterm-gpui`'s own
 `test-support` feature, never as a dev-dependency. Cargo builds examples with
@@ -219,28 +252,34 @@ The three `native-key-identity` GPUI patches retain native layout characters,
 raw Shift, and physical US keys separately from binding equality for Kitty
 keyboard input. Core GPUI carries the optional identity to interceptors;
 macOS and Linux populate it before normalization. Drop them when a reviewed
-snapshot supplies equivalent native identity. The vendor README records the
+release supplies equivalent native identity. The vendor README records the
 platform derivation and required input-smoke checks.
 
-The `gpui-pre-macos` `vm-display-link` patch keeps `CVDisplayLink` frame
-pacing when `kern.hv_vmm_present` reports a virtual machine, where GPUI's
-`CAMetalDisplayLink` stops issuing updates. Drop it when a reviewed snapshot
-delivers Metal-link frames on GitHub's macOS runners; CI's macOS smokes are the
-check. [Window presentation](window-presentation.md) records the evidence.
+The `gpui_platform_macos` `cv-display-link` patch paces every window with
+`CVDisplayLink`, because GPUI's view `CADisplayLink` can stop firing while a
+quake window shows or hides. It also adds demand pausing with a 30-tick grace
+period, which GPUI's `CVDisplayLink` source lacks. Apple deprecated
+`CVDisplayLink` in macOS 15, so the view link is the long-term source: drop
+the patch when a reviewed release passes `smoke:macos-quake` on real hardware
+and CI's macOS smokes with it, and keep `bench:idle`, `bench:scroll`, and
+`bench:output-latency` within `main`'s range. The `gpui_platform_apple`
+`no-display-sync` patch turns off the Metal layer's display sync, because
+`nextDrawable` otherwise blocks the main thread for up to a frame under
+`CVDisplayLink` pacing; drop it together with `cv-display-link`, or when a
+release keeps `bench:scroll` within budget with display sync on.
+[Window presentation](window-presentation.md) records the evidence.
 
-The `gpui-pre-apple` and `gpui-pre-wgpu` `nerd-font-symbols` patches let the
-bundled Symbols Nerd Font load as a primary font. Both text systems skip
+The `gpui_platform_apple` and `gpui_renderer_wgpu` `nerd-font-symbols` patches
+let the bundled Symbols Nerd Font load as a primary font. Both text systems skip
 any face without an `m` glyph, because Zed measures fonts by it, and admit only
 Segoe Fluent Icons as an exception; GPUI's fallback chain loads through the
 same filter. The patches add the symbols face to that exception by full name on
 macOS and PostScript name (`SymbolsNF`) on Linux. Drop them when a reviewed
-snapshot loads a face without `m` as a primary font, or offers an equivalent
+release loads a face without `m` as a primary font, or offers an equivalent
 explicit allowance; the native `renderer::symbols` test fails without them.
 
-`gpui-pre` archives carry no Cargo VCS file; their manifest entries set
-`"snapshot": "gpui-pre"` so the checker reads the Zed crate and revision from
-`package.metadata.gpui-pre`. The archive remains the exact source baseline.
-Normal builds use the vendored tree directly.
+The archive remains the exact source baseline. Normal builds use the
+vendored tree directly.
 
 Private Git snapshots must force-add ignored package files and disable attributes
 that transform bytes or omit archive entries; otherwise the patch recipe can lose

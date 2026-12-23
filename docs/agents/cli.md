@@ -24,7 +24,7 @@ Rules for `crates/huterm-cli`, the `huterm` command. The decision record is
   desktop smoke and the package smokes start `huterm`, so they also cover the
   launch path.
 - `huterm` must run on a host without a display. It must not depend on
-  `gpui-pre`, `huterm-gpui`, or `huterm-ui` (`mise run architecture`), must
+  GPUI, `huterm-gpui`, or `huterm-ui` (`mise run architecture`), must
   link only `libSystem` on macOS, and needs only the C runtime libraries in
   `commandLineLibraries` on Linux. Packaging checks both. The `libc` crate
   asks for `libiconv` on Apple targets, so `build.rs` links the executable

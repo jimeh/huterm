@@ -1,0 +1,46 @@
+diff --git a/src/window.rs b/src/window.rs
+index 0382d52a0a3a315a9a0de21a45d3a736b8aea8d9..9a66e40134490041a56d6a63bdbf3818a6ff5916 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -2119,7 +2119,13 @@ impl Window {
+                 .spawn(async move {
+                     while activation_receiver.recv().await.is_ok() {
+                         handle
+-                            .update(&mut async_cx, |_, window, _| window.refresh())
++                            .update(&mut async_cx, |_, window, _| {
++                                // `bounds_changed` sends later moves and resizes
++                                // only while accessibility is active, since X11
++                                // reads them with a server round trip.
++                                window.platform_window.a11y_update_window_bounds();
++                                window.refresh();
++                            })
+                             .with_context(|| {
+                                 format!(
+                                     "handling accessibility activation for window {:?}",
+@@ -3471,6 +3477,9 @@ impl Window {
+         self.viewport_size = self.platform_window.content_size();
+         cx.sync_window_update_display(self);
+         self.mouse_position = self.platform_window.mouse_position();
++        if self.a11y.is_active_now() {
++            self.platform_window.a11y_update_window_bounds();
++        }
+ 
+         self.refresh();
+ 
+diff --git a/src/window/a11y.rs b/src/window/a11y.rs
+index 882e661f1f94c4df14d8aee90b31371be5032cd6..1056fcc5c5ea6a4c5ef06c3268cac32ef675fc8c 100644
+--- a/src/window/a11y.rs
++++ b/src/window/a11y.rs
+@@ -223,6 +223,12 @@ impl A11y {
+         self.active_this_frame
+     }
+ 
++    /// Whether assistive technology is connected now, which can differ from
++    /// [`Self::is_active`] until the next frame starts.
++    pub(crate) fn is_active_now(&self) -> bool {
++        self.is_enabled() && self.active_flag.load(Ordering::SeqCst)
++    }
++
+     pub(crate) fn set_focusable(&mut self, node_id: NodeId, focus_id: FocusId) {
+         self.focus_ids.insert(node_id, focus_id);
+     }

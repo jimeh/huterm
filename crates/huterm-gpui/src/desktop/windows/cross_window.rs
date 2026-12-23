@@ -796,8 +796,9 @@ impl WorkspaceView {
             _ => self
                 .all_tab_views()
                 .find(|tab| Some(tab.id) == source_tab)
-                .map(|tab| tab.panes.iter().map(|pane| pane.pane).collect())
-                .unwrap_or_default(),
+                .map_or_default(|tab| {
+                    tab.panes.iter().map(|pane| pane.pane).collect()
+                }),
         };
         // A tear-off's gesture is gone by now, and a row press may have
         // started another, so only a tab or pane gesture restores here.
@@ -899,12 +900,11 @@ impl WorkspaceView {
                                     let touched = view
                                         .transfer
                                         .as_mut()
-                                        .map(|pending| {
+                                        .map_or_default(|pending| {
                                             pending.installing = true;
                                             pending.closes = closes;
                                             pending.touched.clone()
-                                        })
-                                        .unwrap_or_default();
+                                        });
                                     view.clear_transfer_zoom(&touched);
                                     view.reconcile_own(window, cx);
                                     view.show_transferred(window, cx);

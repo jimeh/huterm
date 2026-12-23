@@ -1,0 +1,82 @@
+diff --git a/src/window.rs b/src/window.rs
+index c3a456e4c38d69724d3de54fa9875c6dc5708dc1..a29979b256dd5131f4519fb54859580bded2004d 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -31,7 +31,7 @@ use gpui_util::ResultExt;
+ use objc2::{
+     AnyThread, MainThreadMarker, Message, class, msg_send,
+     rc::{Retained, autoreleasepool},
+-    runtime::{AnyClass, AnyObject, AnyProtocol, Bool, ClassBuilder, ProtocolObject, Sel},
++    runtime::{AnyClass, AnyObject, AnyProtocol, Bool, ClassBuilder, Ivar, ProtocolObject, Sel},
+     sel,
+ };
+ #[expect(
+@@ -77,6 +77,7 @@ use std::{
+ mod native_views;
+ 
+ const WINDOW_STATE_IVAR: &CStr = c"windowState";
++const ALLOWS_OFFSCREEN_FRAME_IVAR: &CStr = c"gpuiAllowsOffscreenFrame";
+ 
+ static RESTORES_WORKSPACE_AT_LAUNCH_DEFAULT: Once = Once::new();
+ 
+@@ -417,6 +418,20 @@ unsafe fn build_window_class(name: &CStr, superclass: &AnyClass) -> *const AnyCl
+     unsafe {
+         let mut decl = ClassBuilder::new(name, superclass).unwrap();
+         decl.add_ivar::<*mut c_void>(WINDOW_STATE_IVAR);
++        // Objective-C initializes this opt-in to NO for every new window.
++        decl.add_ivar::<Bool>(ALLOWS_OFFSCREEN_FRAME_IVAR);
++        decl.add_method(
++            sel!(gpuiAllowsOffscreenFrame),
++            allows_offscreen_frame as extern "C" fn(_, Sel) -> Bool,
++        );
++        decl.add_method(
++            sel!(setGpuiAllowsOffscreenFrame:),
++            set_allows_offscreen_frame as extern "C" fn(_, Sel, Bool),
++        );
++        decl.add_method(
++            sel!(constrainFrameRect:toScreen:),
++            constrain_frame_rect as extern "C" fn(_, Sel, NSRect, *mut AnyObject) -> NSRect,
++        );
+         decl.add_method(sel!(dealloc), dealloc_window as extern "C" fn(_, Sel));
+         native_views::add_window_methods(&mut decl);
+ 
+@@ -2675,6 +2690,39 @@ impl rwh::HasDisplayHandle for MacWindow {
+     }
+ }
+ 
++extern "C" fn allows_offscreen_frame(this: &AnyObject, _: Sel) -> Bool {
++    unsafe { *allows_offscreen_frame_ivar(this).load::<Bool>(this) }
++}
++
++extern "C" fn set_allows_offscreen_frame(this: &AnyObject, _: Sel, enabled: Bool) {
++    unsafe { *allows_offscreen_frame_ivar(this).load_ptr::<Bool>(this) = enabled };
++}
++
++extern "C" fn constrain_frame_rect(
++    this: &AnyObject,
++    _: Sel,
++    frame: NSRect,
++    screen: *mut AnyObject,
++) -> NSRect {
++    unsafe {
++        if allows_offscreen_frame_ivar(this).load::<Bool>(this).as_bool() {
++            frame
++        } else {
++            // Preserve NSPanel's behavior too; do not derive this from a possible
++            // dynamic subclass, whose superclass could dispatch back here.
++            let is_panel: Bool = msg_send![this, isKindOfClass: class!(NSPanel)];
++            let superclass = if is_panel.as_bool() { class!(NSPanel) } else { class!(NSWindow) };
++            msg_send![super(this, superclass), constrainFrameRect: frame, toScreen: screen]
++        }
++    }
++}
++
++fn allows_offscreen_frame_ivar(this: &AnyObject) -> &Ivar {
++    this.class()
++        .instance_variable(ALLOWS_OFFSCREEN_FRAME_IVAR)
++        .expect("GPUI offscreen-frame ivar")
++}
++
+ fn get_scale_factor(native_window: *mut AnyObject) -> f32 {
+     // NSWindow retains its backing scale while fully offscreen, when screen is nil.
+     // A synthetic screen fallback can resize the drawable at a different scale

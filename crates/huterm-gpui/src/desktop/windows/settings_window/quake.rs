@@ -1709,8 +1709,7 @@ impl SettingsView {
     ) -> String {
         self.dialog
             .field()
-            .map(|field| field.read(cx).text().to_owned())
-            .unwrap_or_default()
+            .map_or_default(|field| field.read(cx).text().to_owned())
     }
 
     /// Whether a global shortcut's menu is open.

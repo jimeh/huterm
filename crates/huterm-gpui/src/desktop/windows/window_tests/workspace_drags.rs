@@ -26,8 +26,7 @@ fn tabs_of(h: &DesktopHarness, workspace: WorkspaceId) -> Vec<TabId> {
     h.runtime
         .lock()
         .workspace(workspace)
-        .map(|record| record.tabs.iter().map(|tab| tab.id).collect())
-        .unwrap_or_default()
+        .map_or_default(|record| record.tabs.iter().map(|tab| tab.id).collect())
 }
 
 /// The panes of `tab` in the runtime, in order.
